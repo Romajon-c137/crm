@@ -11,6 +11,7 @@ import {
   CardContent,
   CardFooter,
 } from "@/components/ui/card";
+import { EmployeeAvatarImage } from "@/components/employee-avatar-image";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -102,6 +103,7 @@ export function Leaderboard({ reps = [], isLoading = false }: LeaderboardProps) 
                   className="size-7 shrink-0"
                   style={isFirst ? { outline: "1.5px solid #C4C0F0", borderRadius: "50%" } : {}}
                 >
+                  <EmployeeAvatarImage userId={rep.userId} />
                   <AvatarFallback
                     className="border-0"
                     style={{

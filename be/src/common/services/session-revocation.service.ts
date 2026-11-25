@@ -4,6 +4,7 @@ import envConfig from '../config'
 import { RedisService } from './redis.service'
 
 const revokedUserKey = (userId: string) => `auth:revoked:user:${userId}`
+export const SESSION_REVOKED_CHANNEL = 'auth:session-revoked'
 
 // Access tokens are stateless JWTs, so a deactivated member's token would stay
 // valid until it expires. Deactivation puts the userId on a Redis denylist that
@@ -20,10 +21,9 @@ export class SessionRevocationService {
 
     // Same cleanup as AuthService.changePassword: drop every refresh token this
     // user holds, then the index set itself.
-    const activeTokens = await this.redisService.getSetMembers(`auth:refresh:user:${userId}`)
-    await Promise.all(activeTokens.map((token) => this.redisService.delete(`auth:refresh:${token}`)))
-    await this.redisService.delete(`auth:refresh:user:${userId}`)
-    return { revokedSessions: activeTokens.length }
+    const revokedSessions = await this.redisService.deleteUserRefreshSessions(userId)
+    await this.redisService.publish(SESSION_REVOKED_CHANNEL, { userId })
+    return { revokedSessions }
   }
 
   async isUserRevoked(userId: string): Promise<boolean> {

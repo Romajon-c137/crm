@@ -5,6 +5,7 @@ import { FileText, Mail, Phone, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { EmployeeAvatarImage } from "@/components/employee-avatar-image";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -247,6 +248,7 @@ export function SummaryPanel({ activities, isLoading }: SummaryPanelProps) {
                     {rank}
                   </span>
                   <Avatar className="size-6 shrink-0">
+                    <EmployeeAvatarImage userId={user.id} />
                     <AvatarFallback
                       style={{
                         background: avatarColor,

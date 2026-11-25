@@ -1,12 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import { useApiError } from "@/hooks/useApiError";
 import { useTranslations } from "next-intl";
 import {
   DndContext,
   KeyboardSensor,
   PointerSensor,
   closestCenter,
+  useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -26,6 +29,7 @@ import {
   usePipelineStages,
   useReorderPipelineStages,
   useStageLabel,
+  useUpdatePipelineStage,
 } from "@/hooks/usePipelineStages";
 import { getStageColors } from "@/lib/pipelineColors";
 import {
@@ -139,11 +143,11 @@ function SortableStageRow({
 
 function ClosedStageRow({ stage, label, onEdit }: { stage: PipelineStage; label: string; onEdit: () => void }) {
   const t = useTranslations("settings.pipelineStages");
-  const caption = stage.kind === "WON" ? t("wonCaption") : t("lostCaption");
+  const caption = stage.kind === "WON" ? t("wonCaption") : stage.kind === "LOST" ? t("lostCaption") : undefined;
   return (
     <li className={rowCls}>
-      <span className="shrink-0 -ml-1 p-1 text-[#A3A29D] dark:text-muted-foreground" title={t("systemFixed")}>
-        <Lock size={15} />
+      <span className="size-6 shrink-0 p-1 text-muted-foreground" title={stage.kind !== "OPEN" ? t("systemFixed") : undefined}>
+        {stage.kind !== "OPEN" && <Lock size={15} />}
       </span>
       <StageSummary stage={stage} label={label} caption={caption} />
       <div className="flex items-center gap-1 shrink-0">
@@ -157,12 +161,26 @@ function ClosedStageRow({ stage, label, onEdit }: { stage: PipelineStage; label:
   );
 }
 
+const LOWER_STAGES_DROP_ID = "pipeline-lower-stages";
+
+function LowerStagesDrop({ children }: { children: ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id: LOWER_STAGES_DROP_ID });
+  return (
+    <section ref={setNodeRef} data-lower-stages
+      className={cn("flex flex-col gap-2 rounded-lg transition-colors", isOver && "bg-primary/10 ring-1 ring-primary/30")}>
+      {children}
+    </section>
+  );
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
-export function PipelineStagesSettings() {
+export function PipelineStagesSettings({ pipelineId }: { pipelineId?: string }) {
   const t = useTranslations("settings.pipelineStages");
-  const { stages, isLoading, isError } = usePipelineStages();
+  const { stages, isLoading, isError } = usePipelineStages(pipelineId);
   const stageLabel = useStageLabel();
-  const reorder = useReorderPipelineStages();
+  const reorder = useReorderPipelineStages(pipelineId);
+  const update = useUpdatePipelineStage(pipelineId);
+  const getApiError = useApiError();
 
   const { open, closed } = useMemo(() => splitStages(stages), [stages]);
 
@@ -177,6 +195,7 @@ export function PipelineStagesSettings() {
   }, [open, pendingOrder]);
   const openIds = useMemo(() => openStages.map((s) => s.id), [openStages]);
 
+  const [createHidden, setCreateHidden] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [formStage, setFormStage] = useState<PipelineStage | null>(null);
   const [deletingStage, setDeletingStage] = useState<PipelineStage | null>(null);
@@ -187,6 +206,15 @@ export function PipelineStagesSettings() {
   );
 
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    if (over?.id === LOWER_STAGES_DROP_ID) {
+      const stage = open.find(({ id }) => id === String(active.id));
+      if (stage && !stage.hiddenWhenWorking) {
+        update.mutate({ id: stage.id, data: { hiddenWhenWorking: true } }, {
+          onError: (error) => toast.error(getApiError(error)),
+        });
+      }
+      return;
+    }
     const next = moveStageId(openIds, String(active.id), over ? String(over.id) : null);
     // The backend writes an audit entry even for an unchanged order.
     if (!isOrderChanged(openIds, next)) return;
@@ -194,7 +222,8 @@ export function PipelineStagesSettings() {
     reorder.mutate([...next], { onSettled: () => setPendingOrder(null) });
   };
 
-  const openForm = (stage: PipelineStage | null) => {
+  const openForm = (stage: PipelineStage | null, hidden = false) => {
+    setCreateHidden(hidden);
     setFormStage(stage);
     setFormOpen(true);
   };
@@ -245,15 +274,14 @@ export function PipelineStagesSettings() {
         </div>
       </div>
 
-      {/* Open stages — sortable */}
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
       <section className="flex flex-col gap-2">
         <h2 className="text-[#6B6B67] dark:text-muted-foreground tracking-wider" style={{ fontSize: 10, fontWeight: 600, textTransform: "uppercase" }}>
           {t("openStages")}
         </h2>
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           <SortableContext items={openIds} strategy={verticalListSortingStrategy}>
             <ul className="rounded-[10px] border border-[#E8E7E2] dark:border-border">
-              {openStages.map((stage) => (
+              {openStages.filter((stage) => !stage.hiddenWhenWorking).map((stage) => (
                 <SortableStageRow
                   key={stage.id}
                   stage={stage}
@@ -265,28 +293,30 @@ export function PipelineStagesSettings() {
               ))}
             </ul>
           </SortableContext>
-        </DndContext>
       </section>
 
-      {/* WON / LOST — fixed at the end, outside the sortable list */}
-      <section className="flex flex-col gap-2">
-        <h2 className="text-[#6B6B67] dark:text-muted-foreground tracking-wider" style={{ fontSize: 10, fontWeight: 600, textTransform: "uppercase" }}>
-          {t("closedStages")}
-        </h2>
-        <ul className="rounded-[10px] border border-[#E8E7E2] dark:border-border">
+      <LowerStagesDrop>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{t("lowerStages")}</h2>
+          <Button variant="outline" size="sm" disabled={!canAdd} onClick={() => openForm(null, true)}>
+            <Plus aria-hidden="true" />
+            {t("addLowerStage")}
+          </Button>
+        </div>
+        <ul className="rounded-[10px] border border-border">
+          {openStages.filter((stage) => stage.hiddenWhenWorking).map((stage) => (
+            <ClosedStageRow key={stage.id} stage={stage} label={stageLabel(stage)} onEdit={() => openForm(stage)} />
+          ))}
           {closed.map((stage) => (
-            <ClosedStageRow
-              key={stage.id}
-              stage={stage}
-              label={stageLabel(stage)}
-              onEdit={() => openForm(stage)}
-            />
+            <ClosedStageRow key={stage.id} stage={stage} label={stageLabel(stage)} onEdit={() => openForm(stage)} />
           ))}
         </ul>
-      </section>
+      </LowerStagesDrop>
+      </DndContext>
 
-      <PipelineStageFormDialog open={formOpen} onOpenChange={setFormOpen} stage={formStage} />
+      <PipelineStageFormDialog pipelineId={pipelineId} open={formOpen} onOpenChange={setFormOpen} stage={formStage} initialHidden={createHidden} />
       <DeletePipelineStageDialog
+        pipelineId={pipelineId}
         stage={deletingStage}
         stages={stages}
         onClose={() => setDeletingStage(null)}

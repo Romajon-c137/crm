@@ -23,3 +23,22 @@ export const UpdateMeSchema = z
 
 export class UpdateMeDto extends createZodDto(UpdateMeSchema) {}
 export type UpdateMeType = z.infer<typeof UpdateMeSchema>
+
+export const UpdateRolePermissionScopeSchema = z
+  .object({
+    permissionId: z.string().min(1),
+    scope: z.enum(['NONE', 'OWN', 'ALL']),
+  })
+  .strict()
+
+export class UpdateRolePermissionScopeDto extends createZodDto(UpdateRolePermissionScopeSchema) {}
+
+
+export class UpdateRolePipelineVisibilityDto extends createZodDto(
+  z.object({
+    target: z.enum(['pipeline', 'stage']),
+    targetId: z.string().min(1),
+    scope: z.enum(['INHERIT', 'ALL', 'OWN', 'VIEW', 'NONE']).optional(),
+    previewOnly: z.boolean().optional(),
+  }).strict().refine(({ scope, previewOnly }) => (scope === undefined) !== (previewOnly === undefined)),
+) {}

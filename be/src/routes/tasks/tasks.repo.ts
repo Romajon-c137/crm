@@ -1,3 +1,4 @@
+import type { Prisma } from '../../../generated/prisma-client/client'
 import { Injectable } from '@nestjs/common'
 import { PrismaService } from 'src/common/services/prisma.service'
 import { GetMyTasksQueryType } from './tasks.model'
@@ -6,10 +7,11 @@ import { GetMyTasksQueryType } from './tasks.model'
 export class TasksRepository {
   constructor(private readonly prismaService: PrismaService) {}
 
-  async findMineByTenant(tenantId: string, userId: string, query: GetMyTasksQueryType) {
+  async findMineByTenant(tenantId: string, userId: string, query: GetMyTasksQueryType, visibility?: Prisma.DealWhereInput) {
     const where = {
       tenantId,
       assigneeId: userId,
+      ...(visibility && { deal: visibility }),
       ...(query.done !== undefined && { done: query.done }),
     }
     const orderBy =

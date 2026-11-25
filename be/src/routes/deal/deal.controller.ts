@@ -120,6 +120,12 @@ export class DealController {
     return this.dealService.updateDealPaymentStatus(dealId, user.tenantId, body.isPaid, user)
   }
 
+  @Patch(':id/deadline')
+  @ZodSerializerDto(UpdateDealResDto)
+  updateDeadline(@Param('id') dealId: string, @CurrentUser() user: AccessTokenPayload, @Body() body: unknown) {
+    return this.dealService.updateDeadline(dealId, body, user)
+  }
+
   @Patch(':id')
   @ApiOkResponse({ type: UpdateDealResDto })
   @ZodSerializerDto(UpdateDealResDto)

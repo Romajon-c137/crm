@@ -1,11 +1,13 @@
-FROM public.ecr.aws/docker/library/node:22-slim AS deps
+ARG NODE_IMAGE=public.ecr.aws/docker/library/node:22-slim
+
+FROM ${NODE_IMAGE} AS deps
 WORKDIR /app
 
 COPY package.json package-lock.json ./
 RUN npm ci
 
 
-FROM public.ecr.aws/docker/library/node:22-slim AS build
+FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
@@ -24,14 +26,18 @@ RUN npm run build
 
 
 
-FROM public.ecr.aws/docker/library/node:22-slim AS prod-deps
+FROM build AS migrate
+RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
+
+
+FROM ${NODE_IMAGE} AS prod-deps
 WORKDIR /app
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 
-FROM public.ecr.aws/docker/library/node:22-slim AS runner
+FROM ${NODE_IMAGE} AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 

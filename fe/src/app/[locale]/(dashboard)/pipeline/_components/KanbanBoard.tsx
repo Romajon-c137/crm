@@ -1,13 +1,14 @@
 "use client";
 import { useState, useRef } from "react";
 import { useTranslations } from "next-intl";
-import { Plus, Loader2 } from "lucide-react";
+import { Archive, Check, X, Loader2 } from "lucide-react";
 import {
   DndContext,
   DragOverlay,
   PointerSensor,
   useSensor,
   useSensors,
+  useDroppable,
   DragStartEvent,
   DragEndEvent,
   DragOverEvent,
@@ -16,7 +17,6 @@ import {
 } from "@dnd-kit/core";
 import { KanbanColumn } from "./KanbanColumn";
 import { DealCard } from "./DealCard";
-import { Button } from "@/components/ui/button";
 import {
   findColumnByDealId,
   getAllDeals,
@@ -29,6 +29,11 @@ import {
   useArchiveDeals,
   useUnarchiveDeals,
 } from "@/hooks/useDeals";
+import { isDealArchived } from "@/lib/dealArchive";
+import { useAbility } from "@/hooks/useAbility";
+import { useDealDeadlineDay } from "@/hooks/useDealDeadlineDay";
+import { useStageLabel } from "@/hooks/usePipelineStages";
+import { cn } from "@/lib/utils";
 import { needsArchiveConfirm } from "@/lib/dealArchive";
 import type { BoardColumnStage, Deal } from "./types";
 import { EditDealSheet } from "./EditDealSheet";
@@ -44,141 +49,75 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-// ── Empty-pipeline illustration ─────────────────────────────────────────────
-function EmptyPipelineIllustration() {
+const ARCHIVE_DROP_ID = "pipeline-archive";
+const archiveStage: BoardColumnStage = { id: ARCHIVE_DROP_ID, name: "", kind: "OPEN", order: 0, probability: 0, color: "gray" };
+
+function ArchiveDropZone({ label }: { label: string }) {
+  const { setNodeRef, isOver } = useDroppable({ id: ARCHIVE_DROP_ID });
   return (
-    <svg
-      width="148"
-      height="96"
-      viewBox="0 0 148 96"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
+    <div ref={setNodeRef} data-archive-drop
+      className={cn("flex min-h-12 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed bg-muted/40 px-2 text-sm text-muted-foreground",
+        isOver && "border-primary text-primary")}>
+      <Archive size={16} aria-hidden="true" />{label}
+    </div>
+  );
+}
+
+function OutcomeDropZone({ stage, label }: { stage: BoardColumnStage; label: string }) {
+  const { setNodeRef, isOver } = useDroppable({ id: stage.id });
+  const won = stage.kind === "WON";
+  const Icon = won ? Check : stage.kind === "LOST" ? X : null;
+
+  return (
+    <div
+      ref={setNodeRef}
+      data-outcome-stage={stage.id}
+      className={cn(
+        "flex min-h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed px-2 py-2 text-sm font-medium",
+        won
+          ? "border-emerald-500/60 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+          : stage.kind === "LOST" ? "border-destructive/60 bg-destructive/10 text-destructive dark:text-red-300" : "border-border bg-muted/40 text-muted-foreground",
+        isOver && "border-solid ring-2 ring-current",
+      )}
     >
-      <rect
-        x="4"
-        y="20"
-        width="30"
-        height="68"
-        rx="6"
-        fill="#EEEDFE"
-        stroke="#C7C3F4"
-        strokeWidth="1.5"
-        strokeDasharray="5 3"
-      />
-      <rect
-        x="42"
-        y="20"
-        width="30"
-        height="68"
-        rx="6"
-        fill="#F0F9EC"
-        stroke="#A8D490"
-        strokeWidth="1.5"
-        strokeDasharray="5 3"
-      />
-      <rect
-        x="80"
-        y="20"
-        width="30"
-        height="68"
-        rx="6"
-        fill="#FEF6E8"
-        stroke="#F5C842"
-        strokeWidth="1.5"
-        strokeDasharray="5 3"
-      />
-      <rect
-        x="118"
-        y="20"
-        width="26"
-        height="68"
-        rx="6"
-        fill="#ECF7E8"
-        stroke="#8BC47A"
-        strokeWidth="1.5"
-        strokeDasharray="5 3"
-      />
-      <circle cx="13" cy="30" r="3" fill="#C7C3F4" />
-      <circle cx="51" cy="30" r="3" fill="#A8D490" />
-      <circle cx="89" cy="30" r="3" fill="#F5C842" />
-      <circle cx="127" cy="30" r="3" fill="#8BC47A" />
-      <rect
-        x="20"
-        y="27.5"
-        width="10"
-        height="5"
-        rx="2.5"
-        fill="#C7C3F4"
-        opacity="0.6"
-      />
-      <rect
-        x="58"
-        y="27.5"
-        width="10"
-        height="5"
-        rx="2.5"
-        fill="#A8D490"
-        opacity="0.6"
-      />
-      <rect
-        x="96"
-        y="27.5"
-        width="10"
-        height="5"
-        rx="2.5"
-        fill="#F5C842"
-        opacity="0.6"
-      />
-      <rect
-        x="133"
-        y="27.5"
-        width="7"
-        height="5"
-        rx="2.5"
-        fill="#8BC47A"
-        opacity="0.6"
-      />
-      <circle cx="74" cy="56" r="16" fill="#534AB7" opacity="0.10" />
-      <circle cx="74" cy="56" r="11" fill="#534AB7" opacity="0.18" />
-      <path
-        d="M74 49v14M67 56h14"
-        stroke="#534AB7"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      <circle cx="36" cy="14" r="3" fill="#534AB7" opacity="0.20" />
-      <circle cx="112" cy="10" r="2" fill="#3B6D11" opacity="0.25" />
-      <circle cx="140" cy="56" r="2.5" fill="#854F0B" opacity="0.20" />
-    </svg>
+      {Icon && <Icon size={16} className="shrink-0" aria-hidden="true" />}
+      <span className="break-words">{label}</span>
+    </div>
   );
 }
 
 // ── Main board ──────────────────────────────────────────────────────────────
 export function KanbanBoard({
+  pipelineId,
   ownerId,
   dateFrom,
   dateTo,
   search,
   isPaid,
   includeArchived,
+  inProgressOnly = false,
   onAddDeal,
 }: {
+  pipelineId?: string;
   ownerId?: string;
   dateFrom?: string;
   dateTo?: string;
   search?: string;
   isPaid?: boolean;
   includeArchived?: boolean;
+  inProgressOnly?: boolean;
   // stageId of the column; without it the create form picks the first open stage
   onAddDeal: (stageId?: string) => void;
 }) {
   const t = useTranslations("pipeline");
   const tCommon = useTranslations("common");
   const { columns, moveDeal, reorderDeal } = useDealPipelineStore();
-  const { data, isLoading, isError, error } = useGetPipeline({ ownerId, dateFrom, dateTo, search, isPaid, includeArchived });
+  const { data, isLoading, isError, error } = useGetPipeline({ pipelineId, ownerId, dateFrom, dateTo, search, isPaid, includeArchived });
   const updateDealStage = useUpdateDealStage();
+  const stageLabel = useStageLabel();
 
   const [activeDeal, setActiveDeal] = useState<Deal | null>(null);
+  const today = useDealDeadlineDay();
   const [activeDealWon, setActiveDealWon] = useState(false);
   // Track original stage id at start of drag — active.data.current doesn't update on its own
   const dragOriginStage = useRef<string | null>(null);
@@ -189,6 +128,7 @@ export function KanbanBoard({
   const deleteDealMutation = useDeleteDeal();
   const [archivingDeal, setArchivingDeal] = useState<Deal | null>(null);
   const archiveDeals = useArchiveDeals();
+  const { can } = useAbility();
   const unarchiveDeals = useUnarchiveDeals();
 
   // Open stage: confirm first (the deal stays in reports); won/lost: at once.
@@ -225,7 +165,7 @@ export function KanbanBoard({
     }),
   );
 
-  if (isLoading || !data) {
+  if (isLoading) {
     return (
       <div className="flex items-center justify-center h-full">
         <div className="flex flex-col items-center gap-3 text-muted-foreground">
@@ -236,7 +176,7 @@ export function KanbanBoard({
     );
   }
 
-  if (isError) {
+  if (isError || !data) {
     return (
       <div className="flex items-center justify-center h-full">
         <div className="flex flex-col items-center gap-2 text-center max-w-xs">
@@ -254,7 +194,15 @@ export function KanbanBoard({
     );
   }
 
-  const allEmpty = columns.every((column) => column.deals.length === 0);
+  const isWorkingStage = ({ stage }: (typeof columns)[number]) => stage.kind === "OPEN" && !stage.hiddenWhenWorking;
+  const workingColumns = columns.filter(isWorkingStage);
+  const lowerColumns = columns.filter((column) => !isWorkingStage(column));
+  const visibleColumns = (inProgressOnly ? workingColumns : [...workingColumns, ...lowerColumns])
+    .map((column) => ({ ...column, deals: column.deals.filter((deal) => !isDealArchived(deal)) }));
+  const archivedDeals = inProgressOnly ? [] : getAllDeals(columns).filter(isDealArchived);
+  const outcomeColumns = inProgressOnly ? lowerColumns : [];
+  const firstStageId = visibleColumns.find(({ stage }) => stage.kind === "OPEN")?.stage.id;
+  const canDropArchive = !!activeDeal && can("update", "Deal", { ownerId: activeDeal.ownerId, masterId: activeDeal.master?.id });
 
   // ── find stage id of the column containing dealId ───────────────────────
   function findStage(dealId: string): string | undefined {
@@ -293,10 +241,25 @@ export function KanbanBoard({
     const toStage = isStageId(overId) ? overId : findStage(overId);
 
     if (!toStage || fromStage === toStage) return;
+    if (outcomeColumns.some(({ stage }) => stage.id === toStage)) return;
 
     // Preview cross-column move in store (API not called yet)
     moveDeal(dealId, fromStage, toStage);
     lastOverStage.current = toStage;
+  }
+
+  function restoreDragPreview(dealId: string, originStage: string | null) {
+    const current = findStage(dealId);
+    if (current && originStage && current !== originStage) {
+      moveDeal(dealId, current, originStage);
+    }
+  }
+
+  function handleDragCancel() {
+    if (activeDeal) restoreDragPreview(activeDeal.id, dragOriginStage.current);
+    dragOriginStage.current = null;
+    lastOverStage.current = null;
+    setActiveDeal(null);
   }
 
   // ── onDragEnd: commit changes ───────────────────────────────────────────
@@ -307,7 +270,12 @@ export function KanbanBoard({
     const originStage = dragOriginStage.current;
     dragOriginStage.current = null;
 
-    if (!over || !originStage) return;
+    lastOverStage.current = null;
+    if (!originStage) return;
+    if (!over) {
+      restoreDragPreview(String(active.id), originStage);
+      return;
+    }
 
     const dealId = active.id as string;
     const overId = over.id as string;
@@ -316,9 +284,16 @@ export function KanbanBoard({
     const currentStage = findStage(dealId);
     if (!currentStage) return;
 
+    if (overId === ARCHIVE_DROP_ID) {
+      restoreDragPreview(dealId, originStage);
+      if (canDropArchive) archiveDeals.mutate([dealId]);
+      return;
+    }
+
     if (isStageId(overId)) {
       // Drop into column header/empty area
       const toStage = overId;
+      if (currentStage !== toStage) moveDeal(dealId, currentStage, toStage);
       if (originStage !== toStage) {
         updateDealStage.mutate({
           id: dealId,
@@ -332,7 +307,10 @@ export function KanbanBoard({
 
     // Drop into position of another card
     const overStage = findStage(overId);
-    if (!overStage) return;
+    if (!overStage) {
+      restoreDragPreview(dealId, originStage);
+      return;
+    }
 
     if (originStage === overStage) {
       // ── Same-column reorder ──────────────────────────────────────────
@@ -361,43 +339,18 @@ export function KanbanBoard({
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
+      onDragCancel={handleDragCancel}
     >
-      <div className="h-full">
-        {allEmpty ? (
-          <div className="flex items-center justify-center h-full">
-            <div className="flex flex-col items-center text-center max-w-xs">
-              <div className="mb-6">
-                <EmptyPipelineIllustration />
-              </div>
-              <p
-                className="text-foreground mb-2"
-                style={{ fontSize: 16, fontWeight: 600 }}
-              >
-                {t("empty.title")}
-              </p>
-              <p
-                className="text-muted-foreground mb-6 leading-relaxed"
-                style={{ fontSize: 13 }}
-              >
-                {t("empty.description")}
-              </p>
-              <Button
-                size="sm"
-                className="h-8 gap-1.5 text-xs px-4"
-                onClick={() => onAddDeal()}
-              >
-                <Plus size={13} />
-                {t("empty.cta")}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex gap-4 h-full items-start">
-            {columns.map((column) => (
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
+          <div className="flex h-full min-w-full items-start gap-4">
+            {visibleColumns.map((column) => (
               <KanbanColumn
                 key={column.stage.id}
                 stage={column.stage}
+                today={today}
                 deals={column.deals}
+                isFirstStage={column.stage.id === firstStageId}
                 onEdit={setEditingDeal}
                 onDelete={setDeletingDeal}
                 onArchive={handleArchive}
@@ -405,6 +358,17 @@ export function KanbanBoard({
                 onAddDeal={onAddDeal}
               />
             ))}
+            {!inProgressOnly && (
+              <KanbanColumn stage={archiveStage} today={today} deals={archivedDeals} isFirstStage={false} archive
+                onEdit={setEditingDeal} onDelete={setDeletingDeal} onArchive={handleArchive}
+                onUnarchive={(deal) => unarchiveDeals.mutate([deal.id])} onAddDeal={onAddDeal} />
+            )}
+          </div>
+        </div>
+        {activeDeal && (outcomeColumns.length > 0 || (inProgressOnly && canDropArchive)) && (
+          <div className="relative z-[1000] flex shrink-0 gap-2 border-t border-border bg-background p-2">
+            {outcomeColumns.map(({ stage }) => <OutcomeDropZone key={stage.id} stage={stage} label={stageLabel(stage)} />)}
+            {inProgressOnly && canDropArchive && <ArchiveDropZone label={t("archive.column")} />}
           </div>
         )}
       </div>
@@ -415,6 +379,7 @@ export function KanbanBoard({
           <DealCard
             deal={activeDeal}
             isWon={activeDealWon}
+            today={today}
             onDelete={() => {}}
             onEdit={() => {}}
             onArchive={() => {}}

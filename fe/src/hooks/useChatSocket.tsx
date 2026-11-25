@@ -141,7 +141,11 @@ export function ChatSocketProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const socket = io(`${API_BASE_URL}/chat`, { withCredentials: true });
+    const apiUrl = new URL(API_BASE_URL, window.location.origin);
+    const socket = io(`${apiUrl.origin}/chat`, {
+      path: `${apiUrl.pathname.replace(/\/$/, "")}/socket.io`,
+      withCredentials: true,
+    });
     socketRef.current = socket;
 
     socket.on("connect", () => {

@@ -1,5 +1,9 @@
 "use client";
 
+import { useMe } from "@/hooks/useAuth";
+import { isDealOverdue } from "@/lib/dealDeadline";
+import { toDateOnly } from "@/lib/dateOnly";
+import { DealDeadlineControl } from "./DealDeadlineControl";
 import { useTranslations } from "next-intl";
 import { MapPin, Phone } from "lucide-react";
 import { Link } from "@/i18n/navigation";
@@ -26,6 +30,7 @@ export function DealMobileCard({
   closeDateLabel: string;
 }) {
   const t = useTranslations("pipeline");
+  const { data: me } = useMe();
   const { contact } = deal;
   const addressLine = formatAddressLine(contact.address, contact.city);
   const telHref = buildTelHref(contact.phone);
@@ -39,12 +44,14 @@ export function DealMobileCard({
     >
       {/* Row 1: title + value */}
       <div className="flex items-start justify-between gap-3">
-        <Link
+        {deal.canOpen === false ? (
+          <span className="min-w-0 flex-1 truncate text-base font-semibold">{deal.title}</span>
+        ) : <Link
           href={`/pipeline/${deal.id}`}
           className="min-w-0 flex-1 truncate text-base font-semibold text-foreground outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
         >
           {deal.title}
-        </Link>
+        </Link>}
         <span className="shrink-0 text-base font-semibold text-foreground whitespace-nowrap">
           {formatCurrency(deal.value)}
         </span>
@@ -95,6 +102,13 @@ export function DealMobileCard({
           </Button>
         ) : null}
       </div>
+      {me?.dealCardDeadlineEnabled && (
+        <div className="relative z-10 self-start">
+          <DealDeadlineControl id={deal.id} deadline={deal.deadline}
+            overdue={!isDealArchived(deal) && isDealOverdue(deal, toDateOnly(new Date()))}
+            editable={me.id === deal.ownerId || me.id === deal.master?.id} disabled={false} />
+        </div>
+      )}
     </li>
   );
 }

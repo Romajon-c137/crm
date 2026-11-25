@@ -25,6 +25,7 @@ export const PipelineStageSchema = z.object({
   probability: z.number().int(),
   kind: z.enum([PipelineStageKindConst.OPEN, PipelineStageKindConst.WON, PipelineStageKindConst.LOST]),
   legacyKey: z.string().nullable(),
+  hiddenWhenWorking: z.boolean().optional(),
 })
 export type PipelineStageRes = z.infer<typeof PipelineStageSchema>
 
@@ -35,6 +36,12 @@ const openStageProbability = z.number().int().min(0).max(99)
 // ─────────────────────────────────────────
 // LIST — GET /pipeline-stages
 // ─────────────────────────────────────────
+export const GetPipelineStagesQuerySchema = z.object({
+  pipelineId: z.string().min(1).optional(),
+  stageId: z.string().min(1).optional(),
+  all: z.enum(['true', 'false']).optional(),
+})
+
 // dealCount (deals without deletedAt) is only returned to ADMIN.
 export const GetPipelineStagesResSchema = z.array(
   PipelineStageSchema.extend({ dealCount: z.number().int().optional() }),
@@ -49,6 +56,7 @@ export const CreatePipelineStageBodySchema = z
     name: stageName,
     color: stageColor,
     probability: openStageProbability,
+    hiddenWhenWorking: z.boolean().optional(),
   })
   .strict()
 export type CreatePipelineStageBodyType = z.infer<typeof CreatePipelineStageBodySchema>
@@ -62,6 +70,7 @@ export const UpdatePipelineStageBodySchema = z
     name: stageName.optional(),
     color: stageColor.optional(),
     probability: openStageProbability.optional(),
+    hiddenWhenWorking: z.boolean().optional(),
   })
   .strict()
   .refine((data) => Object.keys(data).length > 0, { message: ValidationErrorCode.AT_LEAST_ONE_FIELD })
@@ -86,7 +95,7 @@ export type ReorderPipelineStagesBodyType = z.infer<typeof ReorderPipelineStages
 // ones included, the FK keeps them too).
 export const DeletePipelineStageQuerySchema = z
   .object({
-    targetStageId: z.string().min(1).optional(),
+    pipelineId: z.string().min(1).optional(), targetStageId: z.string().min(1).optional(),
   })
   .strict()
 export type DeletePipelineStageQueryType = z.infer<typeof DeletePipelineStageQuerySchema>

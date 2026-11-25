@@ -19,6 +19,11 @@ const DealContactCardSchema = z.object({
 
 // ─── Deal Card — used in pipeline view ────────────────────────────────────
 export const DealCardSchema = z.object({
+  deadline: z.iso.date().nullable().optional(),
+  number: z.number().int().min(1).optional(),
+  canOpen: z.boolean().optional(),
+  master: DealOwnerSchema.nullable().optional(),
+  masterEnabled: z.boolean().optional(),
   id: z.string(),
   tenantId: z.string(),
   contactId: z.string(),
@@ -49,6 +54,7 @@ export type DealCard = z.infer<typeof DealCardSchema>;
 // column it is listed in (the backend places a deal without stageId by its
 // legacy stage), so take the stage from the column, not from the card.
 export const BoardColumnStageSchema = PipelineStageSchema.pick({
+  hiddenWhenWorking: true,
   id: true,
   name: true,
   color: true,
@@ -148,6 +154,7 @@ export const UpdateDealBodySchema = z
     ownerId: z.string().optional(),
     value: z.coerce.number().nonnegative().optional(),
     closeDate: z.coerce.date().nullable().optional(),
+    deadline: z.iso.date().nullable().optional(),
     note: z.string().nullable().optional(),
   })
   .refine((data) => Object.keys(data).length > 0);

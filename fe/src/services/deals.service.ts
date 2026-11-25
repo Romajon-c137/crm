@@ -12,8 +12,13 @@ import {
 
 
 export const dealsService = {
-  getBoard: async (params?: { ownerId?: string; dateFrom?: string; dateTo?: string; search?: string; isPaid?: boolean; includeArchived?: boolean }): Promise<BoardRes> => {
+  getBoard: async (params?: { pipelineId?: string; ownerId?: string; dateFrom?: string; dateTo?: string; search?: string; isPaid?: boolean; includeArchived?: boolean }): Promise<BoardRes> => {
     const res = await axiosInstance.get("deals/board", { params });
+    return res.data;
+  },
+
+  updateDeadline: async (id: string, deadline: string | null): Promise<DealCard> => {
+    const res = await axiosInstance.patch(`deals/${id}/deadline`, { deadline });
     return res.data;
   },
 

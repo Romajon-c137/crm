@@ -2,7 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { getStageColors } from "@/lib/pipelineColors";
-import { usePipelineStages, useStageLabel } from "@/hooks/usePipelineStages";
+import { usePipelineStageCatalog, useStageLabel } from "@/hooks/usePipelineStages";
 
 // ── The reusable badge ──────────────────────────────────────────────────────
 interface StageBadgeProps {
@@ -14,7 +14,7 @@ interface StageBadgeProps {
 }
 
 export function StageBadge({ stageId, legacyStage, className }: StageBadgeProps) {
-  const { getDealStage, isLoading } = usePipelineStages();
+  const { getDealStage, isLoading } = usePipelineStageCatalog();
   const label = useStageLabel();
 
   // Nothing while the stages load; a neutral badge for an unknown stage.

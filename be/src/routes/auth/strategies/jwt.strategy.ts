@@ -3,11 +3,15 @@ import { PassportStrategy } from '@nestjs/passport'
 import { Injectable } from '@nestjs/common'
 import envConfig from 'src/common/config'
 import { AccessTokenPayloadCreate } from 'src/common/types/jwt.type'
+import { PrismaService } from 'src/common/services/prisma.service'
 import { SessionRevocationService } from 'src/common/services/session-revocation.service'
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(private readonly sessionRevocation: SessionRevocationService) {
+  constructor(
+    private readonly sessionRevocation: SessionRevocationService,
+    private readonly prisma: PrismaService,
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromExtractors([(req) => req?.cookies?.['accessToken'] ?? null]),
       ignoreExpiration: false,
@@ -22,6 +26,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (await this.sessionRevocation.isUserRevoked(payload.userId)) {
       return null
     }
-    return { userId: payload.userId, role: payload.role, tenantId: payload.tenantId }
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.userId, tenantId: payload.tenantId, deletedAt: null },
+      select: { role: { select: { name: true } } },
+    })
+    if (!user) return null
+
+    return { userId: payload.userId, role: user.role.name, tenantId: payload.tenantId }
   }
 }

@@ -1,12 +1,6 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 import { isLocaleRoot } from "@/i18n/pathname";
 
-// Call the backend directly (cross-origin) rather than through a Next.js
-// rewrite. The rewrite made the browser see requests as same-origin (to
-// Vercel), so the auth cookies the backend sets in its response were bound
-// to the backend's own domain and never sent back on later /auth/me calls.
-// Going direct + sameSite:'none';secure cookies (prod) + credentials CORS
-// makes the cross-site cookie flow work end to end.
 export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"
 ).replace(/\/$/, "");

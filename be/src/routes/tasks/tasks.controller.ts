@@ -19,6 +19,6 @@ export class TasksController {
   @ApiOkResponse({ type: GetMyTasksResDto })
   @ZodSerializerDto(GetMyTasksResDto)
   getMine(@CurrentUser() user: AccessTokenPayload, @Query() query: GetMyTasksQueryDto) {
-    return this.tasksService.getMine(user.tenantId, user.userId, query)
+    return this.tasksService.getMine(user, query)
   }
 }

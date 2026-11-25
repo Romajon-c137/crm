@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslations, useLocale } from "next-intl";
+import { EmployeeAvatarImage } from "@/components/employee-avatar-image";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { getInitials, getAvatarColors, formatDate } from "@/lib/helper";
 import { useShortValue } from "@/lib/format";
@@ -135,6 +136,7 @@ export function TopDealsTable({ deals = [] }: TopDealsTableProps) {
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-2">
                       <Avatar className="size-6 shrink-0">
+                        <EmployeeAvatarImage userId={deal.owner.id} />
                         <AvatarFallback
                           style={{
                             background: getAvatarColors(deal.owner.id).bg,

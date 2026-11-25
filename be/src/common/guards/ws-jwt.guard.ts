@@ -5,6 +5,7 @@ import { Socket } from 'socket.io'
 import envConfig from 'src/common/config'
 import { SessionRevocationService } from 'src/common/services/session-revocation.service'
 import { AccessTokenPayload } from 'src/common/types/jwt.type'
+import { PrismaService } from 'src/common/services/prisma.service'
 
 export type WsAuthenticatedUser = Pick<AccessTokenPayload, 'userId' | 'role' | 'tenantId'>
 
@@ -15,7 +16,10 @@ export type WsAuthenticatedUser = Pick<AccessTokenPayload, 'userId' | 'role' | '
 // rest of the connection's lifetime can trust `client.data.user`.
 @Injectable()
 export class WsJwtGuard {
-  constructor(private readonly sessionRevocation: SessionRevocationService) {}
+  constructor(
+    private readonly sessionRevocation: SessionRevocationService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   async authenticate(client: Socket): Promise<WsAuthenticatedUser> {
     const cookieHeader = client.handshake.headers.cookie
@@ -36,6 +40,12 @@ export class WsJwtGuard {
       throw new Error('User access has been revoked')
     }
 
-    return { userId: payload.userId, role: payload.role, tenantId: payload.tenantId }
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.userId, tenantId: payload.tenantId, deletedAt: null },
+      select: { role: { select: { name: true } } },
+    })
+    if (!user) throw new Error('User access has been revoked')
+
+    return { userId: payload.userId, role: user.role.name, tenantId: payload.tenantId }
   }
 }

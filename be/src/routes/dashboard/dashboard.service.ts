@@ -78,7 +78,8 @@ export class DashboardService {
     user: AccessTokenPayload,
   ): Promise<DashboardResType> {
     const ability = await this.caslAbilityFactory.createForUser(user)
-    if (ability.cannot('read', 'Deal')) {
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if (!policy && ability.cannot('read', 'Deal')) {
       throw AppException.forbidden(DashboardErrorCode.FORBIDDEN, 'You do not have permission to access dashboard data')
     }
 
@@ -95,9 +96,9 @@ export class DashboardService {
     }
 
     // Build filters dynamically using CASL dynamic permissions
-    const userFilter = ability.cannot('read', subject('Deal', { ownerId: 'other' } as any))
+    const userFilter = policy?.dealFilter ?? (ability.cannot('read', subject('Deal', { ownerId: 'other' } as any))
       ? { ownerId: user.userId }
-      : {}
+      : {})
 
     const activityFilter = ability.cannot('read', subject('Activity', { userId: 'other' } as any))
       ? { userId: user.userId }
@@ -106,11 +107,12 @@ export class DashboardService {
     const ranges = getPeriodRanges(period)
 
     // ─── 1. QUERY DEALS FOR METRICS ───
-    const [currentDeals, previousDeals, stages] = await Promise.all([
+    const [currentDeals, previousDeals, stageCatalog] = await Promise.all([
       this.dashboardRepo.findDealsInPeriod(tenantId, ranges.current.start, ranges.current.end, userFilter),
       this.dashboardRepo.findDealsInPeriod(tenantId, ranges.previous.start, ranges.previous.end, userFilter),
-      this.pipelineStagesRepo.findAll(tenantId),
+      this.pipelineStagesRepo.findCatalog(tenantId),
     ])
+    const stages = policy ? stageCatalog.filter(({ id }) => policy.stageVisible(id)) : stageCatalog
 
     // A deal's stage comes from Deal.stageId only: a custom stage writes
     // PROSPECT into Deal.stage. A deal without stageId is in no stage.

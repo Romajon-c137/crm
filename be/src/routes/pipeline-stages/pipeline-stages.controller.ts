@@ -12,6 +12,7 @@ import { AccessTokenPayload } from 'src/common/types/jwt.type'
 import {
   CreatePipelineStageBodyDto,
   DeletePipelineStageQueryDto,
+  GetPipelineStagesQueryDto,
   GetPipelineStagesResDto,
   PipelineStageResDto,
   ReorderPipelineStagesBodyDto,
@@ -28,8 +29,10 @@ export class PipelineStagesController {
   @Get()
   @ApiOkResponse({ type: GetPipelineStagesResDto })
   @ZodSerializerDto(GetPipelineStagesResDto)
-  list(@CurrentUser() user: AccessTokenPayload) {
-    return this.pipelineStagesService.list(user)
+  list(@CurrentUser() user: AccessTokenPayload, @Query() { pipelineId, stageId, all }: GetPipelineStagesQueryDto = {}) {
+    return pipelineId || stageId || all === 'true'
+      ? this.pipelineStagesService.list(user, pipelineId, stageId, all === 'true')
+      : this.pipelineStagesService.list(user)
   }
 
   @UseGuards(RolesGuard)
@@ -37,8 +40,8 @@ export class PipelineStagesController {
   @Post()
   @ApiOkResponse({ type: PipelineStageResDto })
   @ZodSerializerDto(PipelineStageResDto)
-  create(@Body() body: CreatePipelineStageBodyDto, @CurrentUser() user: AccessTokenPayload) {
-    return this.pipelineStagesService.create(user, body)
+  create(@Body() body: CreatePipelineStageBodyDto, @CurrentUser() user: AccessTokenPayload, @Query('pipelineId') pipelineId?: string) {
+    return pipelineId ? this.pipelineStagesService.create(user, body, pipelineId) : this.pipelineStagesService.create(user, body)
   }
 
   // Declared before `:id` so "reorder" is never captured as an id.
@@ -47,8 +50,8 @@ export class PipelineStagesController {
   @Patch('reorder')
   @ApiOkResponse({ type: GetPipelineStagesResDto })
   @ZodSerializerDto(GetPipelineStagesResDto)
-  reorder(@Body() body: ReorderPipelineStagesBodyDto, @CurrentUser() user: AccessTokenPayload) {
-    return this.pipelineStagesService.reorder(user, body)
+  reorder(@Body() body: ReorderPipelineStagesBodyDto, @CurrentUser() user: AccessTokenPayload, @Query('pipelineId') pipelineId?: string) {
+    return pipelineId ? this.pipelineStagesService.reorder(user, body, pipelineId) : this.pipelineStagesService.reorder(user, body)
   }
 
   @UseGuards(RolesGuard)
@@ -56,8 +59,8 @@ export class PipelineStagesController {
   @Patch(':id')
   @ApiOkResponse({ type: PipelineStageResDto })
   @ZodSerializerDto(PipelineStageResDto)
-  update(@Param('id') id: string, @Body() body: UpdatePipelineStageBodyDto, @CurrentUser() user: AccessTokenPayload) {
-    return this.pipelineStagesService.update(user, id, body)
+  update(@Param('id') id: string, @Body() body: UpdatePipelineStageBodyDto, @CurrentUser() user: AccessTokenPayload, @Query('pipelineId') pipelineId?: string) {
+    return pipelineId ? this.pipelineStagesService.update(user, id, body, pipelineId) : this.pipelineStagesService.update(user, id, body)
   }
 
   @UseGuards(RolesGuard)
@@ -70,6 +73,8 @@ export class PipelineStagesController {
     @Query() query: DeletePipelineStageQueryDto,
     @CurrentUser() user: AccessTokenPayload,
   ) {
-    return this.pipelineStagesService.remove(user, id, query)
+    return query.pipelineId
+      ? this.pipelineStagesService.remove(user, id, query, query.pipelineId)
+      : this.pipelineStagesService.remove(user, id, query)
   }
 }

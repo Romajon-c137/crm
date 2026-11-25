@@ -63,7 +63,7 @@ export type LoginResType = z.infer<typeof LoginResSchema>
 // Password policy for user-set passwords: min 8 chars, at least one lowercase,
 // one uppercase, one digit and one special character. Mirrors the frontend
 // rule in `fe/src/lib/validations/auth.schema.ts`.
-export const PASSWORD_COMPLEXITY_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])/
+export const PASSWORD_COMPLEXITY_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\p{P}\p{S}])/u
 
 export const ChangePasswordBodySchema = z
   .object({

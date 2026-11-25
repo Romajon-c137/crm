@@ -1,3 +1,4 @@
+import { BILAL_WORKSPACE_SLUG } from 'src/common/constants/workspace-features'
 import { Injectable } from '@nestjs/common'
 import { createHash, randomBytes } from 'crypto'
 import { AppException, AuthErrorCode } from 'src/common/errors'
@@ -18,7 +19,7 @@ import { TokenService } from 'src/common/services/token.service'
 import { AuthRepository } from './auth.repo'
 import { Response as ExpressResponse } from 'express'
 import { COOKIE_OPTIONS } from './auth.constants'
-import { RedisService } from 'src/common/services/redis.service'
+import { RedisService, RefreshSessionGenerationChangedError } from 'src/common/services/redis.service'
 import { rootLogger } from 'src/common/logger/root-logger'
 import { EXPECTED_DOMAIN_PERMISSION_COUNT, PERMISSION_CATALOG_NOT_SEEDED } from 'src/common/casl/permission-catalog'
 import { createDefaultStages } from 'src/common/pipeline-stages/default-pipeline-stages'
@@ -103,6 +104,7 @@ export class AuthService {
       throw AppException.unauthorized(AuthErrorCode.INVALID_CREDENTIALS, 'Incorrect email or password')
     }
 
+    const sessionGeneration = await this.redisService.getRefreshSessionGeneration(user.id)
     const isPasswordValid = await this.hashingService.compare(body.password, user.password)
     if (!isPasswordValid) {
       log.warn({ event: 'login.failed', email: body.email, userId: user.id, reason: 'bad_password' })
@@ -115,6 +117,7 @@ export class AuthService {
       userId: user.id,
       role: user.role,
       tenantId: user.tenantId,
+      sessionGeneration,
     })
     log.info({ event: 'login.success', email: body.email, userId: user.id, tenantId: user.tenantId, role: user.role })
     return tokens
@@ -131,7 +134,12 @@ export class AuthService {
     return { message: 'Signed out successfully' }
   }
 
-  async generateTokens({ userId, role, tenantId }: AccessTokenPayloadCreate) {
+  async generateTokens({
+    userId,
+    role,
+    tenantId,
+    sessionGeneration,
+  }: AccessTokenPayloadCreate & { sessionGeneration?: number }) {
     const [accessToken, refreshToken] = await Promise.all([
       this.tokenService.signAccessToken({
         userId,
@@ -144,8 +152,7 @@ export class AuthService {
     const decodedRefreshToken = await this.tokenService.verifyRefreshToken(refreshToken)
     const ttlSeconds = Math.max(0, Math.floor(decodedRefreshToken.exp - Date.now() / 1000))
 
-    await this.redisService.set(`auth:refresh:${refreshToken}`, { userId, role, tenantId }, ttlSeconds)
-    await this.redisService.addToSet(`auth:refresh:user:${userId}`, refreshToken, ttlSeconds)
+    await this.redisService.storeRefreshSession(refreshToken, { userId, role, tenantId }, ttlSeconds, sessionGeneration)
 
     // Token strings and the token secret are never logged — ids only.
     log.debug({ event: 'tokens.issued', userId, tenantId, role })
@@ -167,54 +174,91 @@ export class AuthService {
       throw AppException.unauthorized(AuthErrorCode.REFRESH_TOKEN_INVALID, 'Refresh token is invalid or has expired')
     }
 
-    const storedToken = await this.redisService.get(`auth:refresh:${refreshToken}`)
-    if (!storedToken) {
-      log.warn({ event: 'refresh.failed', userId, reason: 'not_in_store' })
+    const refreshKey = `auth:refresh:${refreshToken}`
+    const rotationLockKey = `auth:refresh:rotation:${sha256(refreshToken)}`
+    const rotationOwner = randomBytes(16).toString('hex')
+    if (!(await this.redisService.acquireLock(rotationLockKey, rotationOwner, 10))) {
+      log.warn({ event: 'refresh.failed', userId, reason: 'rotation_in_progress' })
       throw AppException.unauthorized(
         AuthErrorCode.REFRESH_TOKEN_NOT_IN_STORE,
-        'Refresh token does not exist in the current session',
+        'Refresh token is already being rotated',
       )
     }
 
-    await this.redisService.delete(`auth:refresh:${refreshToken}`)
-    await this.redisService.removeFromSet(`auth:refresh:user:${userId}`, refreshToken)
+    try {
+      const storedToken = await this.redisService.get(refreshKey)
+      if (!storedToken) {
+        log.warn({ event: 'refresh.failed', userId, reason: 'not_in_store' })
+        throw AppException.unauthorized(
+          AuthErrorCode.REFRESH_TOKEN_NOT_IN_STORE,
+          'Refresh token does not exist in the current session',
+        )
+      }
 
-    // Deactivation revokes the member's refresh tokens in Redis, but not every
-    // issued token is indexed per user (see InvitationsService.acceptInvitation),
-    // so the DB is the source of truth here.
-    const activeUser = await this.prismaService.user.findUnique({
-      where: { id: userId, deletedAt: null },
-      select: { id: true },
-    })
-    if (!activeUser) {
-      log.warn({ event: 'refresh.failed', userId, reason: 'user_deactivated' })
-      throw AppException.unauthorized(AuthErrorCode.REFRESH_TOKEN_INVALID, 'Refresh token is invalid or has expired')
+      // The database is authoritative for membership and role. The old token
+      // remains retryable if a dependency fails before the successor exists.
+      const activeUser = await this.prismaService.user.findUnique({
+        where: { id: userId, tenantId: storedToken.tenantId, deletedAt: null },
+        select: { role: { select: { name: true } } },
+      })
+      if (!activeUser) {
+        await this.redisService.delete(refreshKey)
+        await this.redisService.removeFromSet(`auth:refresh:user:${userId}`, refreshToken)
+        log.warn({ event: 'refresh.failed', userId, reason: 'user_deactivated' })
+        throw AppException.unauthorized(AuthErrorCode.REFRESH_TOKEN_INVALID, 'Refresh token is invalid or has expired')
+      }
+
+      let tokens: { accessToken: string; refreshToken: string }
+      try {
+        tokens = await this.generateTokens({
+          userId,
+          role: activeUser.role.name,
+          tenantId: storedToken.tenantId,
+          sessionGeneration: storedToken.generation ?? 0,
+        })
+      } catch (error) {
+        if (error instanceof RefreshSessionGenerationChangedError) {
+          throw AppException.unauthorized(
+            AuthErrorCode.REFRESH_TOKEN_NOT_IN_STORE,
+            'Refresh sessions were revoked while the token was rotating',
+          )
+        }
+        throw error
+      }
+
+      await this.redisService.delete(refreshKey)
+      await this.redisService.removeFromSet(`auth:refresh:user:${userId}`, refreshToken)
+
+      res.cookie('accessToken', tokens.accessToken, {
+        ...COOKIE_OPTIONS,
+        maxAge: 15 * 60 * 1000,
+      })
+
+      res.cookie('refreshToken', tokens.refreshToken, {
+        ...COOKIE_OPTIONS,
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      })
+
+      log.info({ event: 'refresh.success', userId, tenantId: storedToken.tenantId })
+      return { message: 'Token refreshed successfully' }
+    } finally {
+      await this.redisService.releaseLock(rotationLockKey, rotationOwner)
     }
-
-    const tokens = await this.generateTokens({
-      userId,
-      role: storedToken.role,
-      tenantId: storedToken.tenantId,
-    })
-
-    res.cookie('accessToken', tokens.accessToken, {
-      ...COOKIE_OPTIONS,
-      maxAge: 15 * 60 * 1000, // 15 minutes
-    })
-
-    res.cookie('refreshToken', tokens.refreshToken, {
-      ...COOKIE_OPTIONS,
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    })
-
-    log.info({ event: 'refresh.success', userId, tenantId: storedToken.tenantId })
-    return { message: 'Token refreshed successfully' }
   }
 
   async getProfile(userId: string) {
     const user = await this.prismaService.user.findUnique({
       where: { id: userId, deletedAt: null },
-      include: { role: true, tenant: { select: { status: true } } },
+      include: {
+        role: true,
+        tenant: {
+          select: {
+            status: true,
+            slug: true,
+            pipelines: { where: { assignMasterOnClaim: true }, select: { id: true }, take: 1 },
+          },
+        },
+      },
     })
     if (!user) {
       log.warn({ event: 'profile.fetch', userId, reason: 'not_found' })
@@ -246,6 +290,21 @@ export class AuthService {
       await this.redisService.set(cacheKey, permissions, 3600)
     }
 
+    const pipelineRules = user.role.pipelineVisibility
+    const pipelineEntries =
+      pipelineRules && typeof pipelineRules === 'object' && !Array.isArray(pipelineRules)
+        ? Object.entries(pipelineRules)
+        : []
+    const hasExplicitPipelineAccess = pipelineEntries.some(
+      ([key, scope]) => key.startsWith('pipeline:') && (scope === 'ALL' || scope === 'OWN' || scope === 'VIEW'),
+    )
+    const profilePermissions =
+      hasExplicitPipelineAccess &&
+      Array.isArray(permissions) &&
+      !permissions.some(({ action, subject }) => action === 'read' && subject === 'Deal')
+        ? [...permissions, { action: 'read', subject: 'Deal', conditions: null }]
+        : permissions
+
     log.debug({ event: 'profile.fetch', userId, tenantId: user.tenantId, permissionsCacheHit })
     return {
       id: user.id,
@@ -261,7 +320,9 @@ export class AuthService {
       // instead of the dashboard. GET /auth/me stays reachable for non-ACTIVE
       // tenants (no TenantStatusGuard) precisely so this field can be read.
       tenantStatus: user.tenant.status,
-      permissions, // Attach permissions array
+      dealCardDeadlineEnabled: user.tenant.slug === BILAL_WORKSPACE_SLUG,
+      usesPipelineVisibility: pipelineEntries.length > 0 || !!user.tenant.pipelines?.length,
+      permissions: profilePermissions,
     }
   }
 
@@ -307,11 +368,9 @@ export class AuthService {
     // change). The current session's access token stays valid for up to 15
     // minutes — it is a stateless JWT with no blocklist — which is an accepted
     // limitation, not a bug.
-    const activeTokens = await this.redisService.getSetMembers(`auth:refresh:user:${userId}`)
-    await Promise.all(activeTokens.map((token) => this.redisService.delete(`auth:refresh:${token}`)))
-    await this.redisService.delete(`auth:refresh:user:${userId}`)
+    const revokedSessions = await this.redisService.deleteUserRefreshSessions(userId)
 
-    log.info({ event: 'password.change', userId, outcome: 'success', revokedSessions: activeTokens.length })
+    log.info({ event: 'password.change', userId, outcome: 'success', revokedSessions })
     return { message: 'Password changed successfully' }
   }
 
@@ -430,11 +489,9 @@ export class AuthService {
     // deliberately NOT used: its denylist covers the whole userId for the
     // access-token lifetime and would also reject the token issued at the next
     // login. Old access tokens expire on their own (up to 15 minutes).
-    const activeTokens = await this.redisService.getSetMembers(`auth:refresh:user:${userId}`)
-    await Promise.all(activeTokens.map((t) => this.redisService.delete(`auth:refresh:${t}`)))
-    await this.redisService.delete(`auth:refresh:user:${userId}`)
+    const revokedSessions = await this.redisService.deleteUserRefreshSessions(userId)
 
-    log.info({ event: 'password.reset', userId, outcome: 'success', revokedSessions: activeTokens.length })
+    log.info({ event: 'password.reset', userId, outcome: 'success', revokedSessions })
     return { message: 'Password has been reset successfully' }
   }
 

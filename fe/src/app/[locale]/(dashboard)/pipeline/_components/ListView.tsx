@@ -54,19 +54,23 @@ type SortKey = "title" | "value" | "closeDate";
 type SortState = { key: SortKey; direction: "asc" | "desc" } | null;
 
 export function ListView({
+  pipelineId,
   ownerId,
   dateFrom,
   dateTo,
   search,
   isPaid,
   includeArchived,
+  inProgressOnly,
 }: {
+  pipelineId?: string;
   ownerId?: string;
   dateFrom?: string;
   dateTo?: string;
   search?: string;
   isPaid?: boolean;
   includeArchived?: boolean;
+  inProgressOnly?: boolean;
 }) {
   const t = useTranslations("pipeline");
   const tCommon = useTranslations("common");
@@ -74,14 +78,14 @@ export function ListView({
 
   const { columns } = useDealPipelineStore();
   // react-query dedupes this against KanbanBoard's call (same queryKey)
-  const { data, isLoading, isError, error } = useGetPipeline({ ownerId, dateFrom, dateTo, search, isPaid, includeArchived });
+  const { data, isLoading, isError, error } = useGetPipeline({ pipelineId, ownerId, dateFrom, dateTo, search, isPaid, includeArchived });
   const deleteDealMutation = useDeleteDeal();
 
   const [sort, setSort] = useState<SortState>(null);
   const [editingDeal, setEditingDeal] = useState<Deal | null>(null);
   const [deletingDeal, setDeletingDeal] = useState<Deal | null>(null);
 
-  const deals = useMemo(() => getAllDeals(columns), [columns]);
+  const deals = useMemo(() => getAllDeals(inProgressOnly ? columns.filter(({ stage }) => stage.kind === "OPEN" && !stage.hiddenWhenWorking) : columns), [columns, inProgressOnly]);
 
   // Selection mode: a click on a row toggles it, links do not navigate.
   // "Select all" acts on the rows listed (the query applies the filters).
@@ -89,7 +93,7 @@ export function ListView({
   const selectedIds = useDealSelectionStore((s) => s.selectedIds);
   const toggleDeal = useDealSelectionStore((s) => s.toggleDeal);
   const toggleDeals = useDealSelectionStore((s) => s.toggleDeals);
-  const dealIds = useMemo(() => deals.map((d) => d.id), [deals]);
+  const dealIds = useMemo(() => deals.map((deal) => deal.id), [deals]);
   const preventInSelection = (e: React.MouseEvent) => {
     if (selectionMode) e.preventDefault();
   };
@@ -289,7 +293,7 @@ export function ListView({
 
               {/* ── Deal ── */}
               <TableCell className="px-4 py-3">
-                <Link
+                {deal.canOpen === false ? <span className="text-[13px] font-semibold">{deal.title}</span> : <Link
                   href={`/pipeline/${deal.id}`}
                   onClick={preventInSelection}
                   className="block text-foreground hover:text-primary transition-colors"
@@ -300,7 +304,7 @@ export function ListView({
                   }}
                 >
                   {deal.title}
-                </Link>
+                </Link>}
                 {isDealArchived(deal) && <ArchivedBadge className="mt-0.5" />}
                 {deal.contact.company ? (
                   <p

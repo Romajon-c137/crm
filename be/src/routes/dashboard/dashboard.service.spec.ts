@@ -32,7 +32,7 @@ const dashboard = async (tables: Pick<ReportsDbTables, 'pipelineStages' | 'deals
   const service = new DashboardService(
     new DashboardRepository(db),
     { getTenantCacheVersion: () => Promise.resolve('1'), get: () => Promise.resolve(null), set: jest.fn() } as never,
-    { createForUser: () => Promise.resolve(adminAbility()) } as never,
+    { getPipelineVisibility: async () => null, createForUser: () => Promise.resolve(adminAbility()) } as never,
     new PipelineStagesRepository(db),
   )
   // The global ZodSerializerInterceptor parses the response with this schema.

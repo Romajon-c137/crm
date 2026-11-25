@@ -4,6 +4,7 @@ import { ROLE } from 'src/common/constants/role.constanst'
 import {
   CreateDealBodyType,
   DealStageConst,
+  DealDeadlineSchema,
   DealStageType,
   DealCardRes,
   UpdateDealBodyType,
@@ -16,7 +17,7 @@ import {
   BoardDealCardSchema,
   UpdateDealStageBodyType,
 } from './deal.model'
-import { DealRepository, DealStageTarget } from './deal.repo'
+import { DealRepository, DealStageRouteChangedError, DealStageTarget } from './deal.repo'
 import { TaskRepository } from './task.repo'
 import { CreateTaskBodyType, UpdateTaskBodyType } from './task.model'
 import { AiService } from '../ai/ai.service'
@@ -29,7 +30,7 @@ import { Prisma } from '../../../generated/prisma-client/client'
 import { AuditLogChanges } from '../audit-logs/audit-logs.model'
 import { PipelineStagesRepository } from '../pipeline-stages/pipeline-stages.repo'
 import { rootLogger } from 'src/common/logger/root-logger'
-import { legacyDealStageFor } from 'src/common/pipeline-stages/default-pipeline-stages'
+import { defaultPipelineId, legacyDealStageFor } from 'src/common/pipeline-stages/default-pipeline-stages'
 import { PrismaClientKnownRequestError } from '../../../generated/prisma-client/internal/prismaNamespace'
 
 const log = rootLogger.child({ context: 'DealService' })
@@ -75,6 +76,11 @@ const pickUpdatableDealFields = (body: UpdateDealBodyType): UpdateDealBodyType =
   if (body.ownerId !== undefined) data.ownerId = body.ownerId
   if (body.value !== undefined) data.value = body.value
   if (body.closeDate !== undefined) data.closeDate = body.closeDate
+  if (body.deadline !== undefined) {
+    const deadline = DealDeadlineSchema.nullable().safeParse(body.deadline)
+    if (!deadline.success) throw AppException.badRequest(DealErrorCode.INVALID_DEADLINE, 'Invalid deal deadline')
+    data.deadline = deadline.data
+  }
   if (body.note !== undefined) data.note = body.note
   return data
 }
@@ -96,22 +102,24 @@ export class DealService {
     const ability = await this.caslAbilityFactory.createForUser(user)
 
     // Check Deal creation permission
-    if (ability.cannot('create', 'Deal')) {
+    if (ability.cannot('create', subject('Deal', { ownerId: data.ownerId }))) {
       throw AppException.forbidden(DealErrorCode.FORBIDDEN_CREATE, 'You do not have permission to create a deal')
     }
 
-    // If only allowed to create deals owned by oneself
-    if (ability.cannot('manage', 'all')) {
-      if (data.ownerId !== user.userId) {
-        throw AppException.forbidden(DealErrorCode.FORBIDDEN_OWNER_SELF_ONLY, 'You can only create deals that you own')
-      }
-      const contact = await this.contactsRepo.findOne(data.contactId)
-      if (!contact || ability.cannot('read', subject('Contact', contact))) {
-        throw AppException.notFound(ContactErrorCode.NOT_FOUND, 'Contact not found')
-      }
+    if (data.ownerId !== user.userId && !(await this.contactsRepo.isWorkspaceMember(tenantId, data.ownerId))) {
+      throw AppException.forbidden(DealErrorCode.FORBIDDEN_OWNER_SELF_ONLY, 'Owner is not a member of this workspace')
+    }
+
+    const contact = await this.contactsRepo.findActiveInTenant(tenantId, data.contactId)
+    if (!contact || (ability.cannot('manage', 'all') && ability.cannot('read', subject('Contact', contact)))) {
+      throw AppException.notFound(ContactErrorCode.NOT_FOUND, 'Contact not found')
     }
 
     const target = await this.resolveStageTarget(tenantId, data, { required: false })
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if (policy && !policy.stageVisible(target.stageId)) {
+      throw AppException.forbidden(DealErrorCode.FORBIDDEN_CREATE, 'You cannot create a deal in this stage')
+    }
     const deal = await this.writeDealStage(() => this.dealRepo.create(data, target))
     await this.redisService.invalidateTenantCache(tenantId)
 
@@ -159,10 +167,20 @@ export class DealService {
   // whose legacyKey matches Deal.stage (R1 dual write). Unlike the pipeline,
   // archived deals are left out unless includeArchived=true.
   async getBoard(tenantId: string, user: { userId: string; role: string; tenantId: string }, query: GetBoardQueryType) {
-    const deals = await this.findPipelineDeals(user, query, { excludeArchived: query.includeArchived !== 'true' })
-    const stages = await this.pipelineStagesRepo.findAll(tenantId)
+    const pipelineId = query.pipelineId === defaultPipelineId(tenantId) ? undefined : query.pipelineId
+    const deals = await this.findPipelineDeals(user, query, {
+      excludeArchived: query.includeArchived !== 'true',
+      pipelineId,
+      defaultPipelineOnly: !pipelineId,
+    })
+    const stages = await (pipelineId
+      ? this.pipelineStagesRepo.findAll(tenantId, undefined, pipelineId)
+      : this.pipelineStagesRepo.findAll(tenantId))
 
-    const columns = stages.map((stage) => ({
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user)
+    const stagesWithDeals = new Set(deals.map(({ stageId, stage }) => stageId ?? stage))
+    const columns = stages.filter((stage) => !policy || policy.stageVisible(stage.id) ||
+      stagesWithDeals.has(stage.id) || (stage.legacyKey && stagesWithDeals.has(stage.legacyKey))).map((stage) => ({
       stage: {
         id: stage.id,
         name: stage.name,
@@ -170,6 +188,7 @@ export class DealService {
         order: stage.order,
         kind: stage.kind,
         probability: stage.probability,
+        ...(stage.hiddenWhenWorking !== undefined && { hiddenWhenWorking: stage.hiddenWhenWorking }),
       },
       deals: [] as BoardDealCardRes[],
     }))
@@ -179,12 +198,12 @@ export class DealService {
     )
 
     deals.forEach((deal) => {
-      const column = (deal.stageId && columnByStageId.get(deal.stageId)) || columnByLegacyKey.get(deal.stage)
+      const column = deal.stageId ? columnByStageId.get(deal.stageId) : columnByLegacyKey.get(deal.stage)
       if (!column) {
         log.warn({ event: 'deal.board_stage_missing', tenantId, dealId: deal.id, stageId: deal.stageId })
         return
       }
-      column.deals.push(BoardDealCardSchema.parse(deal))
+      column.deals.push(BoardDealCardSchema.parse({ ...deal, ...(policy && { canOpen: policy.canOpen(deal) }) }))
     })
     return columns
   }
@@ -193,7 +212,9 @@ export class DealService {
   private async findPipelineDeals(
     user: { userId: string; role: string; tenantId: string },
     query: GetPipelineQueryType,
-    { excludeArchived = false }: { excludeArchived?: boolean } = {},
+    { excludeArchived = false, pipelineId, defaultPipelineOnly }: {
+      excludeArchived?: boolean; pipelineId?: string; defaultPipelineOnly?: boolean
+    } = {},
   ) {
     const ability = await this.caslAbilityFactory.createForUser(user)
     const filters: {
@@ -204,14 +225,18 @@ export class DealService {
       isPaid?: boolean
       excludeArchived?: boolean
     } = {}
-    if (ability.cannot('read', 'Deal')) {
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if (!policy && ability.cannot('read', 'Deal')) {
       throw AppException.forbidden(DealErrorCode.FORBIDDEN_LIST, 'You do not have permission to view deals')
     }
+    if (policy && pipelineId && !policy.pipelineVisible(pipelineId)) {
+      throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Pipeline not found')
+    }
 
-    if (ability.cannot('read', subject('Deal', { ownerId: 'other' } as any))) {
-      filters.ownerId = user.userId // hard-locked to own userId, query.ownerId is ignored
+    if (!policy && ability.cannot('read', subject('Deal', { ownerId: 'other' }))) {
+      filters.ownerId = user.userId
     } else if (query.ownerId) {
-      filters.ownerId = query.ownerId // filter by chosen owner, only when the user has the rights
+      filters.ownerId = query.ownerId
     }
 
     // closeDate range — no security check, dates don't affect data visibility
@@ -221,7 +246,12 @@ export class DealService {
     if (query.isPaid !== undefined) filters.isPaid = query.isPaid === 'true'
     if (excludeArchived) filters.excludeArchived = true
 
-    return this.dealRepo.findAllByTenant(filters)
+    return this.dealRepo.findAllByTenant({
+      ...filters,
+      ...(policy && { visibility: policy.dealFilter }),
+      ...(pipelineId && { pipelineId }),
+      ...(defaultPipelineOnly && { defaultPipelineOnly }),
+    })
   }
 
   async getDealById(dealId: string, tenantId: string, user: { userId: string; role: string; tenantId: string }) {
@@ -231,10 +261,12 @@ export class DealService {
     }
 
     const ability = await this.caslAbilityFactory.createForUser(user)
-    if (ability.cannot('read', subject('Deal', deal))) {
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if (policy ? !policy.canOpen(deal) : ability.cannot('read', subject('Deal', deal))) {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found') // 404 to prevent scanning
     }
-    return deal
+    const masterEnabled = !!(await this.dealRepo.findMasterPipeline(tenantId))
+    return { ...deal, ...(masterEnabled && { masterEnabled }) }
   }
 
   async update(
@@ -249,11 +281,21 @@ export class DealService {
     }
 
     const ability = await this.caslAbilityFactory.createForUser(user)
-    if (ability.cannot('update', subject('Deal', oldDeal))) {
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if ((policy && !policy.canRead(oldDeal)) || ability.cannot('update', subject('Deal', policy?.assignmentSubject(oldDeal) ?? oldDeal))) {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
     }
 
     const data = pickUpdatableDealFields(body)
+    if (data.deadline !== undefined && oldDeal.ownerId !== user.userId && oldDeal.masterId !== user.userId &&
+        await this.dealRepo.hasCardDeadline(tenantId)) {
+      throw AppException.forbidden(DealErrorCode.FORBIDDEN_DEADLINE, 'Only assignees can edit the deadline')
+    }
+    if (data.ownerId && (ability.cannot('update', subject('Deal', oldDeal)) ||
+        ability.cannot('update', subject('Deal', { ...oldDeal, ownerId: data.ownerId })) ||
+        !(await this.contactsRepo.isWorkspaceMember(tenantId, data.ownerId)))) {
+      throw AppException.forbidden(DealErrorCode.FORBIDDEN_OWNER_SELF_ONLY, 'You cannot transfer this deal')
+    }
     const updated = await this.dealRepo.update(dealId, data)
     await this.redisService.invalidateTenantCache(tenantId)
 
@@ -272,6 +314,39 @@ export class DealService {
     return updated
   }
 
+  async updateDeadline(dealId: string, body: unknown, user: { userId: string; role: string; tenantId: string }) {
+    const { tenantId, userId } = user
+    if (!(await this.dealRepo.hasCardDeadline(tenantId))) {
+      throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
+    }
+
+    const deadline = DealDeadlineSchema.nullable().safeParse((body as { deadline?: unknown } | null)?.deadline)
+    if (!deadline.success) throw AppException.badRequest(DealErrorCode.INVALID_DEADLINE, 'Invalid deal deadline')
+    const deal = await this.dealRepo.findOne(dealId)
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user)
+    if (!deal || deal.tenantId !== tenantId || (policy && !policy.canRead(deal))) {
+      throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
+    }
+    if (deal.ownerId !== userId && deal.masterId !== userId) {
+      throw AppException.forbidden(DealErrorCode.FORBIDDEN_DEADLINE, 'Only assignees can edit the deadline')
+    }
+    const previous = deal.deadline?.toISOString().slice(0, 10) ?? null
+    if (previous === deadline.data) return deal
+
+    const updated = await this.dealRepo.updateAssignedDeadline(tenantId, dealId, userId, deadline.data).catch((error: unknown) => {
+      if (error instanceof PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw AppException.forbidden(DealErrorCode.FORBIDDEN_DEADLINE, 'The deal assignment has changed')
+      }
+      throw error
+    })
+    await this.redisService.invalidateTenantCache(tenantId)
+    await this.auditLogsService.logAction({
+      tenantId, userId, action: 'UPDATE', targetType: 'DEAL', targetId: dealId, targetName: deal.title,
+      changes: { deadline: { old: previous, new: deadline.data } },
+    })
+    return updated
+  }
+
   async updateDealStage(
     dealId: string,
     tenantId: string,
@@ -284,17 +359,50 @@ export class DealService {
     }
 
     const ability = await this.caslAbilityFactory.createForUser(user)
-    if (ability.cannot('update', subject('Deal', oldDeal))) {
+    const deal = subject('Deal', oldDeal)
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if (policy ? !policy.canRead(oldDeal) : ability.cannot('read', deal)) {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
     }
+    if (ability.cannot('move', subject('Deal', policy?.assignmentSubject(oldDeal) ?? oldDeal))) {
+      throw AppException.forbidden(DealErrorCode.FORBIDDEN_MOVE, 'You cannot move this deal')
+    }
 
-    const target = await this.resolveStageTarget(tenantId, body, { required: true })
-    const updated = await this.writeDealStage(() => this.dealRepo.updateStage(dealId, target))
+    const requestedTarget = await this.resolveStageTarget(tenantId, body, { required: true })
+    const target = await this.dealRepo.resolveRoutedStage(tenantId, requestedTarget.stageId)
+    if (!target) throw invalidStage('Invalid pipeline tunnel route')
+    const claim = await this.resolveClaim(tenantId, oldDeal.stageId, target.stageId, user.userId)
+    if (policy && !policy.canRead({ ...oldDeal, ...target, ...claim?.assignment })) {
+      throw AppException.forbidden(DealErrorCode.FORBIDDEN_MOVE, 'You cannot move this deal to the selected stage')
+    }
+    const updated = await this.writeDealStage(async () => {
+      try {
+        return await this.dealRepo.updateStage(
+          dealId,
+          tenantId,
+          requestedTarget,
+          target,
+          { stageId: oldDeal.stageId, ownerId: oldDeal.ownerId, masterId: oldDeal.masterId ?? null },
+          claim,
+        )
+      } catch (error) {
+        if (
+          error instanceof DealStageRouteChangedError ||
+          (error instanceof PrismaClientKnownRequestError && error.code === 'P2025')
+        ) {
+          throw AppException.conflict(DealErrorCode.STAGE_CHANGED, 'The deal stage changed. Refresh and try again.')
+        }
+        throw error
+      }
+    })
     await this.redisService.invalidateTenantCache(tenantId)
 
     // Audit format unchanged: the legacy value, so a custom stage logs PROSPECT.
     const changes = {
-      stage: { old: oldDeal.stage, new: target.stage },
+      stage: { old: oldDeal.stage, new: updated.stage },
+      ...(target.stageId !== updated.stageId && { stageId: { old: oldDeal.stageId, new: updated.stageId } }),
+      ...(claim && oldDeal.ownerId !== updated.ownerId && { ownerId: { old: oldDeal.ownerId, new: updated.ownerId } }),
+      ...(claim && oldDeal.masterId !== updated.masterId && { masterId: { old: oldDeal.masterId, new: updated.masterId } }),
     }
     await this.auditLogsService.logAction({
       tenantId,
@@ -307,6 +415,23 @@ export class DealService {
     })
 
     return updated
+  }
+
+  private async resolveClaim(tenantId: string, sourceStageId: string | null, targetStageId: string, actorId: string) {
+    if (!sourceStageId || sourceStageId === targetStageId) return undefined
+    if (!(await this.dealRepo.isFirstOpenStage(tenantId, sourceStageId))) return undefined
+
+    const production = await this.dealRepo.findMasterPipeline(tenantId)
+    if (production) {
+      const [source, target] = await Promise.all([
+        this.dealRepo.findStageById(tenantId, sourceStageId),
+        this.dealRepo.findStageById(tenantId, targetStageId),
+      ])
+      if (!source || !target || source.pipelineId !== target.pipelineId || target.outboundTunnel) return undefined
+      if (source.pipelineId === production.id) return { stageId: sourceStageId, assignment: { masterId: actorId } }
+    }
+
+    return { stageId: sourceStageId, assignment: { ownerId: actorId } }
   }
 
   // Resolves the body's stage (legacy DealStage value) or stageId (PipelineStage
@@ -363,7 +488,8 @@ export class DealService {
     }
 
     const ability = await this.caslAbilityFactory.createForUser(user)
-    if (ability.cannot('update', subject('Deal', oldDeal))) {
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if ((policy && !policy.canRead(oldDeal)) || ability.cannot('update', subject('Deal', policy?.assignmentSubject(oldDeal) ?? oldDeal))) {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
     }
 
@@ -393,7 +519,8 @@ export class DealService {
     }
 
     const ability = await this.caslAbilityFactory.createForUser(user)
-    if (ability.cannot('delete', subject('Deal', deal))) {
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if ((policy && !policy.canRead(deal)) || ability.cannot('delete', subject('Deal', policy?.assignmentSubject(deal) ?? deal))) {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
     }
 
@@ -431,7 +558,8 @@ export class DealService {
     if (ability.cannot('update', 'Deal')) {
       throw new ForbiddenException('You do not have permission to update deals')
     }
-    const filters: { ownerId?: string } = {}
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    const filters: { ownerId?: string; visibility?: Prisma.DealWhereInput } = policy ? { visibility: policy.dealFilter } : {}
     if (ability.cannot('update', subject('Deal', { ownerId: 'other' } as any))) {
       filters.ownerId = user.userId
     }
@@ -472,7 +600,8 @@ export class DealService {
     }
 
     const ability = await this.caslAbilityFactory.createForUser(user)
-    if (ability.cannot('read', subject('Deal', deal as any))) {
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if (policy ? !policy.canRead(deal) : ability.cannot('read', subject('Deal', deal as any))) {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
     }
 
@@ -523,7 +652,8 @@ export class DealService {
     if (!deal) throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
 
     const ability = await this.caslAbilityFactory.createForUser(user)
-    if (ability.cannot('update', subject('Deal', deal as any))) {
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if ((policy && !policy.canRead(deal)) || ability.cannot('update', subject('Deal', policy?.assignmentSubject(deal) ?? deal))) {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
     }
 
@@ -544,7 +674,8 @@ export class DealService {
     if (!deal) throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
 
     const ability = await this.caslAbilityFactory.createForUser(user)
-    if (ability.cannot('update', subject('Deal', deal as any))) {
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if ((policy && !policy.canRead(deal)) || ability.cannot('update', subject('Deal', policy?.assignmentSubject(deal) ?? deal))) {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
     }
 
@@ -564,7 +695,8 @@ export class DealService {
     if (!deal) throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
 
     const ability = await this.caslAbilityFactory.createForUser(user)
-    if (ability.cannot('update', subject('Deal', deal as any))) {
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if ((policy && !policy.canRead(deal)) || ability.cannot('update', subject('Deal', policy?.assignmentSubject(deal) ?? deal))) {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
     }
 
@@ -585,7 +717,8 @@ export class DealService {
     if (!deal) throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
 
     const ability = await this.caslAbilityFactory.createForUser(user)
-    if (ability.cannot('update', subject('Deal', deal as any))) {
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if ((policy && !policy.canRead(deal)) || ability.cannot('update', subject('Deal', policy?.assignmentSubject(deal) ?? deal))) {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
     }
 

@@ -18,6 +18,7 @@ import { defaultDeleteTarget, deleteTargets } from "@/lib/pipelineStageSettings"
 import type { PipelineStage } from "@/lib/validations/pipelineStages.schema";
 
 interface Props {
+  pipelineId?: string;
   // The stage to delete; null keeps the dialog closed.
   stage: PipelineStage | null;
   stages: PipelineStage[];
@@ -27,11 +28,11 @@ interface Props {
 // The backend needs a target whenever the stage still holds deals, archived
 // (soft-deleted) ones included, and dealCount counts only active deals, so a
 // target is always asked for.
-export function DeletePipelineStageDialog({ stage, stages, onClose }: Props) {
+export function DeletePipelineStageDialog({ stage, stages, onClose, pipelineId }: Props) {
   const t = useTranslations("settings.pipelineStages");
   const tCommon = useTranslations("common");
   const stageLabel = useStageLabel();
-  const deleteStage = useDeletePipelineStage();
+  const deleteStage = useDeletePipelineStage(pipelineId);
 
   const targets = useMemo(
     () => (stage ? deleteTargets(stages, stage.id) : []),

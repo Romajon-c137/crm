@@ -62,10 +62,8 @@ const ConfigSchema = z.object({
   RESEND_API_KEY: z.string().optional(),
   RESEND_FROM_EMAIL: z.string().optional(),
 
-  // Cloudinary — avatar (and future asset) storage. Format:
+  // Optional storage for workspace logos and attachments.
   // cloudinary://<api_key>:<api_secret>@<cloud_name>
-  // Optional: when unset the avatar upload endpoints return 503 and the rest
-  // of the app runs unchanged (users just keep their initials).
   CLOUDINARY_URL: z.string().optional(),
 
   GOOGLE_CLIENT_ID: z.string(),

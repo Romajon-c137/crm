@@ -39,6 +39,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit {
               'Channel',
               'Message',
               'PipelineStage',
+              'Pipeline',
               'TenantAiCredential',
             ]
 

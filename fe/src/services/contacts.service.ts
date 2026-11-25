@@ -53,8 +53,11 @@ export const contactsService = {
     await axiosInstance.delete(`contacts/${id}`);
   },
 
-  bulkImport: async (contacts: BulkImportContactItem[]): Promise<{ success: boolean; count: number }> => {
-    const response = await axiosInstance.post("contacts/bulk", { contacts });
+  bulkImport: async (
+    contacts: BulkImportContactItem[],
+    importId: string,
+  ): Promise<{ success: boolean; count: number }> => {
+    const response = await axiosInstance.post("contacts/bulk", { contacts, importId });
     return response.data;
   },
 

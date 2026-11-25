@@ -1,4 +1,6 @@
 import { useEffect, useMemo } from "react";
+import { useMe } from "@/hooks/useAuth";
+import { useAbility } from "@/hooks/useAbility";
 import { useTranslations } from "next-intl";
 import { useForm } from "react-hook-form";
 import { useQueryClient } from "@tanstack/react-query";
@@ -47,6 +49,7 @@ const buildFormSchema = (tv: (key: string) => string) =>
     ownerId:   z.string().min(1, tv("ownerRequired")),
     value:     z.number().nonnegative(tv("valueNonNegative")),
     closeDate: z.string(),
+    deadline:  z.union([z.iso.date(), z.literal("")]),
     note:      z.string(),
   });
 
@@ -59,6 +62,10 @@ interface Props {
 }
 
 export function EditDealSheet({ deal, open, onOpenChange }: Props) {
+  const { can } = useAbility();
+  const { data: me } = useMe();
+  const canEditDeadline = !me?.dealCardDeadlineEnabled || me.id === deal.ownerId || me.id === deal.master?.id;
+  const canMove = can("move", "Deal", { ownerId: deal.ownerId });
   const t = useTranslations("pipeline.form");
   const tv = useTranslations("pipeline.form.validation");
   const tCommon = useTranslations("common");
@@ -71,7 +78,7 @@ export function EditDealSheet({ deal, open, onOpenChange }: Props) {
   const usersQuery = useGetUsers();
   const users = usersQuery.data ?? [];
   const usersLoading = usersQuery.isLoading;
-  const { stages, getDealStage, isLoading: stagesLoading } = usePipelineStages();
+  const { stages, getDealStage, isLoading: stagesLoading } = usePipelineStages(undefined, deal.stageId ?? undefined);
   const stageLabel = useStageLabel();
   const dealStageId = getDealStage(deal)?.id ?? "";
 
@@ -84,6 +91,7 @@ export function EditDealSheet({ deal, open, onOpenChange }: Props) {
       ownerId:   "",
       value:     0,
       closeDate: "",
+      deadline: "",
       note:      "",
     },
   });
@@ -98,6 +106,7 @@ export function EditDealSheet({ deal, open, onOpenChange }: Props) {
         ownerId:   deal.ownerId || "",
         value:     Number(deal.value) || 0,
         closeDate: deal.closeDate ? new Date(deal.closeDate).toISOString().split("T")[0] : "",
+        deadline:  deal.deadline ?? "",
         note:      deal.note || "",
       });
     }
@@ -111,7 +120,7 @@ export function EditDealSheet({ deal, open, onOpenChange }: Props) {
 
     // PATCH /deals/:id does not write the stage; a changed stage is saved with
     // its own request after the other fields. stageId is "" until stages load.
-    const stageChanged = !!values.stageId && values.stageId !== dealStageId;
+    const stageChanged = canMove && !!values.stageId && values.stageId !== dealStageId;
     const fieldsChanged = Object.keys(dirtyFields).some((key) => key !== "stageId");
 
     // Errors toast in useUpdateDealStage; on failure the sheet stays open and
@@ -141,6 +150,7 @@ export function EditDealSheet({ deal, open, onOpenChange }: Props) {
         ownerId: values.ownerId,
         value:   values.value,
         closeDate: values.closeDate ? new Date(values.closeDate) : undefined,
+        ...(canEditDeadline && dirtyFields.deadline && { deadline: values.deadline || null }),
         note:    values.note,
       },
       {
@@ -194,7 +204,7 @@ export function EditDealSheet({ deal, open, onOpenChange }: Props) {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel style={{ fontSize: 12 }}>{t("stageLabel")}</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange} disabled={stagesLoading}>
+                    <Select value={field.value} onValueChange={field.onChange} disabled={stagesLoading || !canMove}>
                       <FormControl>
                         <SelectTrigger size="sm" style={{ fontSize: 13 }} className="bg-[#F8F8F7] dark:bg-card border-[#E8E7E2] dark:border-border text-foreground">
                           <SelectValue placeholder={stagesLoading ? tCommon("loading") : undefined} />
@@ -302,6 +312,17 @@ export function EditDealSheet({ deal, open, onOpenChange }: Props) {
                 )}
               />
             </div>
+
+            <fieldset className="rounded-lg border border-border px-3 pb-3 pt-1">
+              <legend className="px-1 text-xs font-medium text-muted-foreground">{t("customFields")}</legend>
+              <FormField control={form.control} name="deadline" render={({ field }) => (
+                <FormItem className="gap-1">
+                  <FormLabel>{t("deadline")}</FormLabel>
+                  <FormControl><Input type="date" {...field} disabled={!canEditDeadline} /></FormControl>
+                  <FormMessage />
+                </FormItem>
+              )} />
+            </fieldset>
 
             {/* Note */}
             <FormField

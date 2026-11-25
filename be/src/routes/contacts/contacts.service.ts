@@ -17,11 +17,12 @@ import { CaslAbilityFactory } from 'src/common/casl/casl-ability.factory'
 import { subject } from '@casl/ability'
 import { DealRepository } from '../deal/deal.repo'
 import { AiService } from '../ai/ai.service'
-import { PrismaService } from 'src/common/services/prisma.service'
 import { DealStageType } from '../deal/deal.model'
 import { BulkImportContactsBodyDto } from './contacts.dto'
 import { PipelineStagesRepository } from '../pipeline-stages/pipeline-stages.repo'
 import { legacyDealStageFor } from 'src/common/pipeline-stages/default-pipeline-stages'
+import { createHash } from 'node:crypto'
+import { Prisma } from '../../../generated/prisma-client/client'
 
 type ImportStage = { id: string; name: string; kind: string; legacyKey: string | null }
 
@@ -74,6 +75,8 @@ function normalizeChannel(raw: string | null | undefined): ContactChannelType | 
   return null
 }
 
+type ContactActor = { userId: string; role: string; tenantId: string }
+
 @Injectable()
 export class ContactsService {
   constructor(
@@ -108,8 +111,15 @@ export class ContactsService {
 
     const contacts = await this.contactRepository.findAll(query, filters)
 
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
     const hasNextPage = contacts.length > limit
-    const data = hasNextPage ? contacts.slice(0, -1) : contacts
+    const data = (hasNextPage ? contacts.slice(0, -1) : contacts).map((contact) => ({
+      ...contact,
+      deals: contact.deals.filter((deal) =>
+        policy ? policy.canRead(deal) : !ability.cannot('read', subject('Deal', deal)),
+      ),
+      activities: contact.activities.filter((activity) => !ability.cannot('read', subject('Activity', activity))),
+    }))
     const nextCursor = hasNextPage ? data[data.length - 1].id : null
 
     const pagination = { nextCursor, hasNextPage }
@@ -128,10 +138,22 @@ export class ContactsService {
       throw AppException.notFound(ContactErrorCode.NOT_FOUND, 'Contact not found') // Return 404 to prevent ID scanning
     }
 
-    return contact
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    return {
+      ...contact,
+      deals: contact.deals.filter((deal) =>
+        policy ? policy.canRead(deal) : !ability.cannot('read', subject('Deal', deal)),
+      ),
+      activities: contact.activities.filter((activity) => !ability.cannot('read', subject('Activity', activity))),
+    }
   }
 
-  async createContact(tenantId: string, ownerId: string, body: CreateContactBodyType) {
+  async createContact(tenantId: string, user: ContactActor, body: CreateContactBodyType) {
+    const ownerId = user.userId
+    const ability = await this.caslAbilityFactory.createForUser(user)
+    if (ability.cannot('create', subject('Contact', { ownerId }))) {
+      throw AppException.forbidden(ContactErrorCode.FORBIDDEN_WRITE, 'You cannot create contacts')
+    }
     const result = await this.contactRepository.create(ownerId, body)
     await this.redisService.invalidateTenantCache(tenantId)
 
@@ -169,6 +191,13 @@ export class ContactsService {
       throw AppException.notFound(ContactErrorCode.NOT_FOUND, 'Contact not found') // Security 404
     }
 
+    if (
+      body.ownerId &&
+      (ability.cannot('update', subject('Contact', { ...oldContact, ownerId: body.ownerId })) ||
+        !(await this.contactRepository.isWorkspaceMember(tenantId, body.ownerId)))
+    ) {
+      throw AppException.forbidden(ContactErrorCode.FORBIDDEN_WRITE, 'You cannot transfer this contact')
+    }
     const result = await this.contactRepository.update(contactId, body)
     await this.redisService.invalidateTenantCache(tenantId)
 
@@ -235,140 +264,205 @@ export class ContactsService {
   }
 
   // Logic bulk import Contacts & Deals
-  async bulkImport(tenantId: string, currentUserId: string, body: BulkImportContactsBodyDto) {
-    const results = []
+  async bulkImport(tenantId: string, user: ContactActor, body: BulkImportContactsBodyDto) {
+    const currentUserId = user.userId
+    const ability = await this.caslAbilityFactory.createForUser(user)
+    const denied = () =>
+      AppException.forbidden(ContactErrorCode.FORBIDDEN_IMPORT, 'The import includes records outside your permissions')
+    if (ability.cannot('import', 'Contact')) throw denied()
+    const importKey = body.importId ?? createHash('sha256').update(JSON.stringify(body.contacts)).digest('hex')
+    const completed = await this.contactRepository.findImportBatch(tenantId, importKey)
+    if (completed) return { success: true, count: completed.count }
 
     // Pre-read all Tenant users to find Owner by email as fast as possible
-    const allTenantUsers = await (
-      this.contactRepository as unknown as { prismaService: PrismaService }
-    ).prismaService.user.findMany({
-      where: { tenantId, deletedAt: null },
-    })
+    const allTenantUsers = await this.contactRepository.findActiveWorkspaceUsers(tenantId)
     const userMap = new Map<string, string>(allTenantUsers.map((u) => [u.email.toLowerCase(), u.id]))
 
     // Pipeline stages are read once for the whole import, not per row.
     const stages = await this.pipelineStagesRepo.findAll(tenantId)
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
 
+    // Check the whole batch before the first write. Check again when processing
+    // each row because earlier rows in the same import may create a match.
+    const assertRowAccess = (ownerId: string, contact: { ownerId: string } | null, createsDeal: boolean) => {
+      const record = subject('Contact', { ownerId: contact?.ownerId ?? ownerId })
+      if (ability.cannot('import', record) || ability.cannot(contact ? 'update' : 'create', record)) throw denied()
+      if (createsDeal && (ability.cannot('read', record) || ability.cannot('create', subject('Deal', { ownerId })))) {
+        throw denied()
+      }
+    }
+    const ownerFor = (email?: string | null) => (email && userMap.get(email.toLowerCase())) || currentUserId
+    const findContactForRow = async (
+      item: BulkImportContactsBodyDto['contacts'][number],
+      tx?: Prisma.TransactionClient,
+    ) => {
+      const matches = await this.contactRepository.findMatchesByEmailOrPhone(item.email, item.phone, tx, tenantId)
+      if (matches.length > 1) {
+        throw AppException.conflict(
+          ContactErrorCode.IMPORT_AMBIGUOUS_MATCH,
+          'The import row matches more than one contact',
+        )
+      }
+      return matches[0] ?? null
+    }
     for (const item of body.contacts) {
-      // 1. Owner authorization
-      let ownerId = currentUserId
-      if (item.ownerEmail) {
-        const matchedUserId = userMap.get(item.ownerEmail.toLowerCase())
-        if (matchedUserId) {
-          ownerId = matchedUserId
-        }
-      }
-
-      // 2. Search for duplicate Contacts (Merge/Overwrite)
-      let contact = await this.contactRepository.findByEmailOrPhone(item.email, item.phone)
-
-      if (contact) {
-        // Update with new information
-        const updateData: Partial<CreateContactBodyType> & { tags?: ContactTagType[]; channel?: ContactChannelType } =
-          {}
-        if (item.name) updateData.name = item.name
-        if (item.company) updateData.company = item.company
-        if (item.position) updateData.position = item.position
-
-        // Merge old tags and new tags from Excel
-        if (item.tags && item.tags.length > 0) {
-          const existingTags = contact.tags || []
-          // Tags from BulkImportContactItemSchema are plain strings; cast to ContactTagType[] after Zod validation
-          const validNewTags = item.tags as ContactTagType[]
-          updateData.tags = Array.from(new Set([...existingTags, ...validNewTags])) as ContactTagType[]
-        }
-
-        if (item.channel) {
-          const normalizedChannel = normalizeChannel(item.channel)
-          if (normalizedChannel) updateData.channel = normalizedChannel
-        }
-
-        const oldContact = { ...contact }
-        contact = await this.contactRepository.update(contact.id, updateData)
-
-        // Write Audit Log for UPDATE action
-        const changes = getChangesDiff(oldContact, updateData)
-        if (Object.keys(changes).length > 0) {
-          await this.auditLogsService.logAction({
-            tenantId,
-            userId: currentUserId,
-            action: 'UPDATE',
-            targetType: 'CONTACT',
-            targetId: contact.id,
-            targetName: contact.name,
-            changes,
-          })
-        }
-      } else {
-        // Create new Contact
-        contact = await this.contactRepository.create(ownerId, {
-          name: item.name,
-          email: item.email || null,
-          phone: item.phone || null,
-          company: item.company || null,
-          position: item.position || null,
-          // Tags from BulkImportContactItemSchema are plain strings; cast to ContactTagType[] after validation
-          tags: (item.tags || []) as ContactTagType[],
-          channel: normalizeChannel(item.channel),
-        })
-
-        // Write Audit Log for CREATE Contact action
-        const changes: AuditLogChanges = {}
-        for (const [key, val] of Object.entries(contact)) {
-          if (['createdAt', 'updatedAt', 'deletedAt', 'id', 'tenantId'].includes(key)) continue
-          changes[key] = { old: null, new: val }
-        }
-        await this.auditLogsService.logAction({
-          tenantId,
-          userId: currentUserId,
-          action: 'CREATE',
-          targetType: 'CONTACT',
-          targetId: contact.id,
-          targetName: contact.name,
-          changes,
-        })
-      }
-
-      // 3. Create accompanying Deal if Deal Title is declared
+      const contact = await findContactForRow(item)
+      assertRowAccess(ownerFor(item.ownerEmail), contact, !!item.dealTitle)
       if (item.dealTitle) {
         const stage = matchImportStage(item.dealStage, stages)
-
-        const deal = await this.dealRepository.createWithStage({
-          ownerId,
-          title: item.dealTitle,
-          value: item.dealValue || 0,
-          stageId: stage.id,
-          stage: legacyDealStageFor(stage),
-          contactId: contact.id,
-          note: item.dealNote || null,
-        })
-
-        // Write Audit Log for CREATE Deal action
-        const dealChanges: AuditLogChanges = {}
-        for (const [key, val] of Object.entries(deal)) {
-          if (['createdAt', 'updatedAt', 'deletedAt', 'id', 'tenantId', 'stageId'].includes(key)) continue
-          dealChanges[key] = { old: null, new: val }
-        }
-        await this.auditLogsService.logAction({
-          tenantId,
-          userId: currentUserId,
-          action: 'CREATE',
-          targetType: 'DEAL',
-          targetId: deal.id,
-          targetName: deal.title,
-          changes: dealChanges,
-        })
+        if (policy && !policy.stageVisible(stage.id)) throw denied()
       }
+    }
 
-      results.push(contact)
+    let count: number
+    try {
+      count = await this.contactRepository.runTransaction(async (tx) => {
+        const results = []
+        for (const item of body.contacts) {
+          const ownerId = ownerFor(item.ownerEmail)
+          let contact = await findContactForRow(item, tx)
+          assertRowAccess(ownerId, contact, !!item.dealTitle)
+
+          if (contact) {
+            // Update with new information
+            const updateData: Partial<CreateContactBodyType> & {
+              tags?: ContactTagType[]
+              channel?: ContactChannelType
+            } = {}
+            if (item.name) updateData.name = item.name
+            if (item.company) updateData.company = item.company
+            if (item.position) updateData.position = item.position
+
+            // Merge old tags and new tags from Excel
+            if (item.tags && item.tags.length > 0) {
+              const existingTags = contact.tags || []
+              // Tags from BulkImportContactItemSchema are plain strings; cast to ContactTagType[] after Zod validation
+              const validNewTags = item.tags as ContactTagType[]
+              updateData.tags = Array.from(new Set([...existingTags, ...validNewTags])) as ContactTagType[]
+            }
+
+            if (item.channel) {
+              const normalizedChannel = normalizeChannel(item.channel)
+              if (normalizedChannel) updateData.channel = normalizedChannel
+            }
+
+            const oldContact = { ...contact }
+            contact = await this.contactRepository.update(contact.id, updateData, tx, tenantId)
+
+            // Write Audit Log for UPDATE action
+            const changes = getChangesDiff(oldContact, updateData)
+            if (Object.keys(changes).length > 0) {
+              await this.auditLogsService.logAction(
+                {
+                  tenantId,
+                  userId: currentUserId,
+                  action: 'UPDATE',
+                  targetType: 'CONTACT',
+                  targetId: contact.id,
+                  targetName: contact.name,
+                  changes,
+                },
+                tx,
+              )
+            }
+          } else {
+            // Create new Contact
+            contact = await this.contactRepository.create(
+              ownerId,
+              {
+                name: item.name,
+                email: item.email || null,
+                phone: item.phone || null,
+                company: item.company || null,
+                position: item.position || null,
+                // Tags from BulkImportContactItemSchema are plain strings; cast to ContactTagType[] after validation
+                tags: (item.tags || []) as ContactTagType[],
+                channel: normalizeChannel(item.channel),
+              },
+              tx,
+              tenantId,
+            )
+
+            // Write Audit Log for CREATE Contact action
+            const changes: AuditLogChanges = {}
+            for (const [key, val] of Object.entries(contact)) {
+              if (['createdAt', 'updatedAt', 'deletedAt', 'id', 'tenantId'].includes(key)) continue
+              changes[key] = { old: null, new: val }
+            }
+            await this.auditLogsService.logAction(
+              {
+                tenantId,
+                userId: currentUserId,
+                action: 'CREATE',
+                targetType: 'CONTACT',
+                targetId: contact.id,
+                targetName: contact.name,
+                changes,
+              },
+              tx,
+            )
+          }
+
+          // 3. Create accompanying Deal if Deal Title is declared
+          if (item.dealTitle) {
+            const stage = matchImportStage(item.dealStage, stages)
+
+            const deal = await this.dealRepository.createWithStage(
+              {
+                tenantId,
+                ownerId,
+                title: item.dealTitle,
+                value: item.dealValue || 0,
+                stageId: stage.id,
+                stage: legacyDealStageFor(stage),
+                contactId: contact.id,
+                note: item.dealNote || null,
+              },
+              tx,
+            )
+
+            // Write Audit Log for CREATE Deal action
+            const dealChanges: AuditLogChanges = {}
+            for (const [key, val] of Object.entries(deal)) {
+              if (['createdAt', 'updatedAt', 'deletedAt', 'id', 'tenantId', 'stageId'].includes(key)) continue
+              dealChanges[key] = { old: null, new: val }
+            }
+            await this.auditLogsService.logAction(
+              {
+                tenantId,
+                userId: currentUserId,
+                action: 'CREATE',
+                targetType: 'DEAL',
+                targetId: deal.id,
+                targetName: deal.title,
+                changes: dealChanges,
+              },
+              tx,
+            )
+          }
+
+          results.push(contact)
+        }
+        await this.contactRepository.createImportBatch(tenantId, importKey, results.length, tx)
+        return results.length
+      })
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'P2002') throw error
+      const raced = await this.contactRepository.findImportBatch(tenantId, importKey)
+      if (!raced) throw error
+      count = raced.count
     }
 
     // Invalidate tenant Redis cache to update UI immediately
     await this.redisService.invalidateTenantCache(tenantId)
-    return { success: true, count: results.length }
+    return { success: true, count }
   }
 
-  async aiMapColumns(tenantId: string, headers: string[]) {
+  async aiMapColumns(tenantId: string, user: ContactActor, headers: string[]) {
+    const ability = await this.caslAbilityFactory.createForUser(user)
+    if (ability.cannot('import', 'Contact')) {
+      throw AppException.forbidden(ContactErrorCode.FORBIDDEN_IMPORT, 'You cannot import contacts')
+    }
     const prompt = `You are an expert data mapping assistant for a CRM system.
     We have 12 system fields:
     - name (Full name - Required)

@@ -2,6 +2,7 @@ import { createZodDto } from 'nestjs-zod'
 import {
   CreatePipelineStageBodySchema,
   DeletePipelineStageQuerySchema,
+  GetPipelineStagesQuerySchema,
   GetPipelineStagesResSchema,
   PipelineStageSchema,
   ReorderPipelineStagesBodySchema,
@@ -9,6 +10,7 @@ import {
 } from './pipeline-stages.model'
 
 export class PipelineStageResDto extends createZodDto(PipelineStageSchema) {}
+export class GetPipelineStagesQueryDto extends createZodDto(GetPipelineStagesQuerySchema) {}
 export class GetPipelineStagesResDto extends createZodDto(GetPipelineStagesResSchema) {}
 
 export class CreatePipelineStageBodyDto extends createZodDto(CreatePipelineStageBodySchema) {}

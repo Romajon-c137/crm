@@ -10,8 +10,8 @@ Backend → **Railway**, Frontend → **Vercel**. Часть шагов дела
 
 | Workflow | Триггер | Что делает |
 |---|---|---|
-| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | PR в `main` | `npm ci` + lint + `tsc --noEmit` + test — отдельно для `be/` и `fe/` |
-| [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | push в `main` | собрать образ `be` → push в `ghcr.io/<repo>/backend:sha-<sha>` + `:latest` → **бэкап прод-БД** (`pg_dump` → artifact) → **`prisma migrate deploy`** → `railway up` (API + worker) → health-check гейт |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | PR в `main` или вызов из deploy | `npm ci` + lint + `tsc --noEmit` + test для `be/` и `fe/`, полный `prisma migrate deploy` на чистом PostgreSQL |
+| [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | push в `main` | дождаться CI того же SHA → собрать образ `be` → push в `ghcr.io/<repo>/backend:sha-<sha>` → **бэкап прод-БД** → **`prisma migrate deploy`** → развернуть один SHA-образ в API и worker → health-check гейт |
 
 ### Бэкап БД и миграции
 
@@ -66,14 +66,17 @@ GitHub → Settings → Secrets and variables → Actions:
     (и одновременно `healthcheckPath` в `be/railway.json`).
 
 `GITHUB_TOKEN` для пуша в ghcr — встроенный, добавлять не нужно.
+Оба Railway-сервиса должны иметь доступ к приватному GHCR package: Railway Pro и
+registry credential с GitHub PAT (`read:packages`). Deploy workflow переключает source
+обоих сервисов на один неизменяемый тег `sha-<полный commit SHA>`.
 
 ### Railway: сервисы под пайплайн
 
-- **API**: source = этот репо, root `be/`, билд по `be/Dockerfile`. `be/railway.json`
-  подхватывается автоматически (healthcheck, restart policy). Миграции Railway больше
+- **API**: source переключается workflow на GHCR-образ, собранный по `be/Dockerfile`.
+  Настройки healthcheck и restart policy задаются в Railway service settings. Миграции Railway больше
   **не** гоняет — их применяет job `migrate` в пайплайне (см. «Бэкап БД и миграции»).
   Ручной прогон миграций из чек-листа ниже не нужен.
-- **Worker**: тот же репо/root, **Custom Start Command** `node dist/src/worker.js`,
+- **Worker**: тот же GHCR-образ, **Custom Start Command** `node dist/src/worker.js`,
   те же переменные окружения, без healthcheck.
 
 ## Backend (Railway)
@@ -112,8 +115,7 @@ GitHub → Settings → Secrets and variables → Actions:
       (ровно 32 байта в base64) и задать **одно и то же** значение в API и в воркере.
       Не менять после запуска: сохранённые ключи компаний перестанут расшифровываться.
 - [ ] `CLOUDINARY_URL` (опционально) — `cloudinary://<key>:<secret>@<cloud>` из дашборда
-      Cloudinary. Нужен для загрузки аватаров (Settings → Мой профиль). Без него
-      `PATCH/DELETE /users/me/avatar` отвечают 503, остальное работает.
+      Cloudinary. Нужен для логотипов компаний и вложений.
 - [ ] `NODE_ENV=production`. `PORT` Railway прокидывает сам.
 
 ### После деплоя
@@ -155,3 +157,40 @@ auth/api-запрос: их origin не совпадает с `FRONTEND_URL`, к
 - npm warn allow-scripts: msw/sharp/unrs-resolver install-скрипты не одобрены явно.
   Проверить, не влияет ли на рантайм (особенно sharp — обработка изображений).
   Если нужно — `npm approve-scripts <pkg>` или явный allowlist в package.json.
+
+## Self-hosted Docker Compose
+
+Скопируйте `.env.selfhost.example` в `.env.selfhost`, заполните секреты
+и укажите HTTPS-адрес CRM в `CRM_ORIGIN`. Пароли PostgreSQL и Redis из
+примера генерируются в hex, чтобы их можно было подставить в URL без экранирования.
+
+```sh
+docker network inspect crm_edge >/dev/null 2>&1 || docker network create crm_edge
+docker compose --env-file .env.selfhost -f compose.selfhost.yml build
+docker compose --env-file .env.selfhost -f compose.selfhost.yml up -d
+```
+
+Одноразовый контейнер `migrate` применяет Prisma-миграции перед стартом API.
+PostgreSQL и Redis доступны внутри сети проекта. Подключите HTTPS-прокси к
+`crm_edge` и направьте `/api/*` на `crm-api:3001` со снятием префикса `/api`,
+остальные запросы — на `crm-ui:3000`. Прокси передаёт WebSocket и SSE через
+тот же маршрут. Готовность API проверяется по `/api/health/ready`. Аватары пользователей
+хранятся в PostgreSQL и попадают в резервную копию базы.
+
+При выкладке нового фронтенда сохраните файлы из `.next/static`
+предыдущего образа рядом с файлами нового. Открытые вкладки ещё могут
+запрашивать старые хешированные JS и CSS. При совпадении пути
+используйте файл из нового образа. После выкладки проверьте, что
+домен отдаёт JS предыдущего и нового релизов.
+
+Создайте первого администратора платформы существующим скриптом. Введите
+пароль в переменную, чтобы он не сохранялся в истории команд.
+
+```bash
+read -rs CRM_ADMIN_PASSWORD
+docker compose --env-file .env.selfhost -f compose.selfhost.yml run --rm migrate \
+  npm run create-platform-admin -- admin@example.com "$CRM_ADMIN_PASSWORD" "CRM Admin"
+unset CRM_ADMIN_PASSWORD
+```
+
+Новые рабочие пространства ожидают одобрения через `/platform-admin`.

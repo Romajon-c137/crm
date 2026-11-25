@@ -27,6 +27,7 @@ describe('SharedUserRepository.createTenantIncludeUser', () => {
         .mockResolvedValue(Array.from({ length: 16 }, (_, i) => ({ id: `perm-${i}`, subject: 'Deal' }))),
     },
     rolePermission: { create: jest.fn() },
+    pipeline: { create: jest.fn().mockResolvedValue({ id: 'pipeline-1' }) },
     pipelineStage: { createMany: jest.fn() },
     user: { create: jest.fn().mockResolvedValue({ id: 'user-1', role: { name: 'ADMIN' } }) },
   })

@@ -1,4 +1,22 @@
 {
+  "salesPipelines": {
+    "tunnelSaved": "Туннель сохранён",
+    "tunnelsTitle": "Воронки и туннели",
+    "tunnelHelp": "Протяни связь между кружками этапов разных воронок или нажми два кружка по очереди. Сделка автоматически перейдёт в этап назначения.",
+    "rename": "Переименовать",
+    "manageStages": "Управление этапами",
+    "connector": "Связь этапа {stage}",
+    "removeTunnel": "Удалить туннель",
+    "tunnelLoadError": "Не удалось загрузить туннели",
+    "title": "Воронки",
+    "default": "Основная",
+    "select": "Выбрать воронку",
+    "create": "Новая воронка",
+    "name": "Название",
+    "save": "Создать",
+    "loading": "Загрузка воронок…",
+    "loadError": "Не удалось загрузить воронки"
+  },
   "common": {
     "appName": "NSTORE",
     "languageName": "Русский",
@@ -101,7 +119,7 @@
       "subtitle": "Придумайте новый пароль для аккаунта",
       "newPasswordLabel": "Новый пароль",
       "confirmPasswordLabel": "Подтверждение пароля",
-      "passwordHint": "Не менее 8 символов: заглавная и строчная буквы, цифра и спецсимвол (@$!%*?&).",
+      "passwordHint": "Не менее 8 символов: заглавная и строчная буквы, цифра и спецсимвол (., !, @, #).",
       "passwordShow": "Показать пароль",
       "passwordHide": "Скрыть пароль",
       "submit": "Сохранить пароль",
@@ -251,6 +269,7 @@
   "pipeline": {
     "title": "Воронка",
     "toolbar": {
+      "inProgress": "В работе",
       "listView": "Список",
       "filter": "Фильтры",
       "searchPlaceholder": "Поиск по сделке, контакту, компании...",
@@ -273,12 +292,21 @@
       "cta": "Создать первую сделку"
     },
     "column": {
+      "quickDeal": "Быстрая сделка",
       "noDeals": "Нет сделок",
       "summary": "{count, plural, one {# сделка} few {# сделки} many {# сделок} other {# сделки}} · {total}",
       "dropHint": "Перетащите сделку сюда",
       "addDeal": "Добавить сделку"
     },
     "card": {
+      "participantOwner": "Ответственный",
+      "participantMaster": "Мастер",
+      "workspaceRole": "Роль в CRM — {role}",
+      "backToPipeline": "К воронке",
+      "employeeLoading": "Загрузка профиля…",
+      "employeeLoadError": "Не удалось загрузить профиль",
+      "employeeMissing": "Сотрудник не найден",
+      "master": "Мастер: {name}",
       "editDeal": "Редактировать сделку",
       "deleteDeal": "Удалить сделку",
       "openDeal": "Открыть сделку"
@@ -313,6 +341,7 @@
       "deleteDeal": "Удалить сделку"
     },
     "leftPanel": {
+      "master": "Мастер",
       "edit": "Редактировать",
       "dealValue": "Стоимость сделки",
       "expectedCloseDate": "Ожидаемая дата закрытия",
@@ -373,6 +402,14 @@
         "tasksAcceptError": "Не удалось сохранить задачи в сделку."
       },
       "errors": {
+    "CONTACT_FORBIDDEN_WRITE": "Недостаточно прав на изменение контакта.",
+    "CONTACT_FORBIDDEN_IMPORT": "Недостаточно прав для импорта этих записей.",
+    "CONTACT_IMPORT_AMBIGUOUS_MATCH": "Строка импорта совпадает с несколькими контактами. Уточните email или телефон и повторите импорт.",
+    "DEAL_FORBIDDEN_MOVE": "Недостаточно прав для перемещения сделки.",
+    "PIPELINE_TUNNEL_TARGET_INVALID": "Выбери этап другой воронки.",
+    "PIPELINE_TUNNEL_CYCLE": "Эта связь замкнёт маршрут в круг.",
+    "PIPELINE_NOT_FOUND": "Воронка не найдена.",
+    "PIPELINE_NAME_TAKEN": "Воронка с таким названием уже существует",
         "invalidData": "AI вернул некорректные данные.",
         "aiProcessing": "Ошибка обработки в системе AI.",
         "aiFailure": "Сбой в системе AI.",
@@ -382,11 +419,16 @@
       }
     },
     "form": {
+      "customFields": "Пользовательские поля",
+      "deadline": "Срок",
       "createTitle": "Добавить сделку",
       "editTitle": "Редактировать сделку",
       "nameLabel": "Название сделки",
       "namePlaceholder": "Название сделки",
       "contactLabel": "Контакт",
+      "searchContacts": "Найти контакт",
+      "newContact": "Новый контакт",
+      "saveContact": "Создать контакт",
       "selectContact": "Выберите контакт",
       "contactsNotFound": "Контакты не найдены",
       "createContact": "+ Создать контакт",
@@ -425,6 +467,7 @@
       "paymentStatusError": "Не удалось обновить статус оплаты"
     },
     "archive": {
+      "column": "Архив",
       "showArchive": "Показать архив",
       "badge": "В архиве",
       "archive": "Архивировать",
@@ -1083,12 +1126,14 @@
     "title": "Настройки",
     "nav": {
       "groupWorkspace": "РАБОЧЕЕ ПРОСТРАНСТВО",
+      "language": "Язык",
       "groupAccount": "АККАУНТ",
       "groupBilling": "ОПЛАТА",
       "groupSystem": "СИСТЕМА",
       "workspaceInfo": "О рабочем пространстве",
       "members": "Участники и роли",
       "invitations": "Приглашения",
+      "pipelines": "Воронки",
       "pipelineStages": "Воронка продаж",
       "profile": "Мой профиль",
       "password": "Смена пароля",
@@ -1333,6 +1378,9 @@
       }
     },
     "pipelineStages": {
+      "lowerStages": "Нижние стадии",
+      "addLowerStage": "Добавить нижнюю стадию",
+      "hiddenWhenWorking": "Скрывать в режиме «В работе»",
       "heading": "Воронка продаж",
       "subtitle": "Стадии сделок на доске, в отчётах и на дашборде. Перетащите стадию за ручку, чтобы изменить порядок.",
       "loading": "Загрузка стадий…",
@@ -1421,6 +1469,7 @@
     "colNew": "Новое значение"
   },
   "roles": {
+    "accessMatrix": {"VIEW": "Только смотреть", "pipelines": "Воронки", "INHERIT": "По умолчанию", "pipelineLoadError": "Не удалось загрузить воронки или стадии", "denied": "Запрещено", "roleActions": "Действия с ролью", "title": "Матрица доступа", "ALL": "Все", "OWN": "Только свои", "NONE": "Нет", "allowed": "Разрешено", "conditional": "По условию роли", "move": "Перемещение", "import": "Импорт"},
     "title": "Роли рабочего пространства",
     "createRole": "Создать роль",
     "loading": "Загрузка конфигурации ролей…",
@@ -1472,6 +1521,12 @@
     "confirmCreate": "Создать",
     "editRoleDialogTitle": "Редактировать роль",
     "deleteRoleDialogTitle": "Удалить роль: {role}",
+    "deleteRoleCheckMembers": "Проверяем, назначена ли роль сотрудникам.",
+    "deleteRoleReassignMembers": "Сначала назначьте каждому сотруднику другую роль. После этого сможете удалить эту роль.",
+    "deleteRoleMembersError": "Не удалось загрузить список сотрудников.",
+    "deleteRoleMembersRetry": "Повторить",
+    "deleteRoleAssignTo": "Новая роль для {name}",
+    "deleteRoleChooseRole": "Выбрать роль",
     "deleteRoleBody": "Вы уверены, что хотите удалить эту роль? Все связанные с ней права будут удалены навсегда. Это действие нельзя отменить.",
     "confirmDelete": "Подтвердить удаление",
     "toastCreateSuccess": "Роль создана!",
@@ -1482,6 +1537,9 @@
     "toastDeleteFail": "Не удалось удалить эту роль."
   },
   "sidebar": {
+    "hideMenu": "Скрыть меню",
+    "hideSections": "Свернуть разделы",
+    "showSections": "Раскрыть разделы",
     "companyName": "Рабочее пространство",
     "planFree": "Free",
     "defaultUserName": "Нгуен Минь",
@@ -1759,6 +1817,9 @@
     "DEAL_FORBIDDEN_CREATE": "У вас нет прав на создание сделки.",
     "DEAL_FORBIDDEN_OWNER_SELF_ONLY": "Вы можете создавать только сделки, где ответственный — вы.",
     "DEAL_FORBIDDEN_LIST": "У вас нет прав на просмотр сделок.",
+    "DEAL_STAGE_CHANGED": "Стадия сделки уже изменилась. Обновите страницу и попробуйте снова.",
+    "DEAL_FORBIDDEN_DEADLINE": "Изменить срок может ответственный или мастер сделки.",
+    "DEAL_INVALID_DEADLINE": "Укажите корректную дату срока сделки.",
     "DEAL_INVALID_STAGE": "Недопустимый этап сделки.",
     "DEAL_MEETING_NOTE_REQUIRED": "Требуется заметка о встрече.",
     "CONTACT_NOT_FOUND": "Контакт не найден.",
@@ -1797,6 +1858,7 @@
     "REPORT_FORBIDDEN_PIPELINE": "У вас нет прав на просмотр отчёта по воронке продаж.",
     "REPORT_FORBIDDEN_ACTIVITY": "У вас нет прав на просмотр отчёта по активностям.",
     "REPORT_FORBIDDEN_KPI_UPDATE": "У вас нет прав на изменение KPI-цели.",
+    "REPORT_KPI_USER_NOT_FOUND": "Пользователь KPI не является активным участником этого рабочего пространства.",
     "INVITATION_EMAIL_IN_OTHER_WORKSPACE": "Этот email уже зарегистрирован в другом рабочем пространстве.",
     "INVITATION_ROLE_ABOVE_SELF": "Вы не можете назначить роль выше собственной.",
     "INVITATION_NOT_FOUND": "Приглашение не найдено.",

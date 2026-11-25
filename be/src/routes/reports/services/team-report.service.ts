@@ -30,14 +30,29 @@ export class TeamReportService {
       ? { id: user.userId }
       : {}
 
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
     const users = await this.reportsRepo.findUsers(userFilter)
 
     const repsPerformance = await Promise.all(
       users.map(async (u) => {
-        const wonDeals = await this.reportsRepo.findUserClosedDeals(user.tenantId, u.id, 'WON', start, end)
+        const wonDeals = await this.reportsRepo.findUserClosedDeals(
+          user.tenantId,
+          u.id,
+          'WON',
+          start,
+          end,
+          policy?.dealFilter,
+        )
         const actual = wonDeals.reduce((sum, d) => sum + Number(d.value), 0)
 
-        const lostDeals = await this.reportsRepo.findUserClosedDeals(user.tenantId, u.id, 'LOST', start, end)
+        const lostDeals = await this.reportsRepo.findUserClosedDeals(
+          user.tenantId,
+          u.id,
+          'LOST',
+          start,
+          end,
+          policy?.dealFilter,
+        )
 
         const targets = await this.reportsRepo.findKpiTargets({ userId: u.id })
 
@@ -85,6 +100,13 @@ export class TeamReportService {
       throw AppException.forbidden(
         ReportErrorCode.FORBIDDEN_KPI_UPDATE,
         'You do not have permission to update the KPI target',
+      )
+    }
+
+    if (!(await this.reportsRepo.isActiveTenantUser(user.tenantId, dto.userId))) {
+      throw AppException.notFound(
+        ReportErrorCode.KPI_USER_NOT_FOUND,
+        'KPI user is not an active member of this workspace',
       )
     }
 

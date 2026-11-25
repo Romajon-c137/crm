@@ -31,10 +31,12 @@ export class PipelineReportService {
       ? { ownerId: user.userId }
       : {}
 
-    const [deals, stages] = await Promise.all([
-      this.reportsRepo.findAllDeals(user.tenantId, userFilter),
-      this.pipelineStagesRepo.findAll(user.tenantId),
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    const [deals, stageCatalog] = await Promise.all([
+      this.reportsRepo.findAllDeals(user.tenantId, policy?.dealFilter ?? userFilter),
+      this.pipelineStagesRepo.findCatalog(user.tenantId),
     ])
+    const stages = policy ? stageCatalog.filter(({ id }) => policy.stageVisible(id)) : stageCatalog
     const stageOf = stageResolver(stages)
     const unstagedCount = deals.filter((d) => !stageOf(d)).length
     if (unstagedCount > 0) {

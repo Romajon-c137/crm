@@ -8,6 +8,7 @@ datasource db {
 }
 
 model Tenant {
+  dealNumberCounter Int @default(0)
   id          String       @id @default(cuid())
   name        String
   slug        String       @unique
@@ -40,7 +41,9 @@ model Tenant {
   channels    Channel[]
   messages    Message[]
   pipelineStages PipelineStage[]
+  pipelines Pipeline[]
   aiCredential   TenantAiCredential?
+  contactImportBatches ContactImportBatch[]
 }
 
 model User {
@@ -54,6 +57,7 @@ model User {
   updatedAt     DateTime       @updatedAt
   password      String?
   avatarUrl     String?
+  avatar        UserAvatar?
   // Soft delete: set when an admin removes the member. The row is kept so the
   // member's messages, contacts, activities and tasks keep a valid author/owner.
   deletedAt     DateTime?
@@ -61,6 +65,7 @@ model User {
   activities    Activity[]
   ownedContacts Contact[]      @relation("ContactOwner")
   ownedDeals    Deal[]         @relation("DealOwner")
+  masteredDeals Deal[]         @relation("DealMaster")
   assignedTasks Task[]         @relation("TaskAssignee")
   kpiTargets    KpiTarget[]
   refreshTokens RefreshToken[]
@@ -74,9 +79,17 @@ model User {
 
   updatedAiCredentials TenantAiCredential[] @relation("TenantAiCredentialUpdatedBy")
 
+  @@unique([tenantId, id])
   @@index([tenantId])
   @@index([roleId])
   @@index([tenantId, deletedAt])
+}
+
+model UserAvatar {
+  userId   String @id
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mimeType String
+  content  Bytes
 }
 
 model Role {
@@ -91,6 +104,7 @@ model Role {
   users       User[]
   invitations Invitation[]
   permissions RolePermission[]
+  pipelineVisibility Json      @default("{}")
   @@unique([tenantId, name])
   @@index([tenantId])
 }
@@ -156,16 +170,31 @@ model Contact {
   deals        Deal[]
 
   @@index([tenantId])
+  @@unique([tenantId, id])
   @@index([tenantId, ownerId])
   @@index([tenantId, name])
   @@index([tenantId, city])
 }
 
+model ContactImportBatch {
+  id        String   @id @default(cuid())
+  tenantId  String
+  importKey String
+  count     Int
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, importKey])
+  @@index([tenantId, createdAt])
+}
+
 model Deal {
   id            String         @id @default(cuid())
+  number        Int            @default(0)
   tenantId      String
   contactId     String
   ownerId       String
+  masterId      String?
   title         String
   value         Decimal        @default(0)
   stage         DealStage      @default(PROSPECT)
@@ -173,6 +202,7 @@ model Deal {
   // write), nullable until every reader is switched over. Reads still use `stage`.
   stageId       String?
   isPaid        Boolean        @default(false)
+  deadline      DateTime?      @db.Date
   closeDate     DateTime?
   note          String?
   createdAt     DateTime       @default(now())
@@ -183,15 +213,18 @@ model Deal {
   archivedAt    DateTime?
   activities    Activity[]
   aiSuggestions AiSuggestion[]
-  contact       Contact        @relation(fields: [contactId], references: [id])
+  contact       Contact        @relation(fields: [tenantId, contactId], references: [tenantId, id], onDelete: Restrict)
   owner         User           @relation("DealOwner", fields: [ownerId], references: [id])
+  master        User?          @relation("DealMaster", fields: [tenantId, masterId], references: [tenantId, id], onDelete: Restrict)
   tenant        Tenant         @relation(fields: [tenantId], references: [id])
   pipelineStage PipelineStage? @relation(fields: [stageId], references: [id], onDelete: Restrict)
   tasks         Task[]
 
+  @@unique([tenantId, number])
   @@index([tenantId])
   @@index([tenantId, stage])
   @@index([tenantId, ownerId])
+  @@index([tenantId, masterId])
   @@index([tenantId, stageId])
 }
 
@@ -199,21 +232,52 @@ model Deal {
 // enum value for the default stages (null for custom ones). Constraints Prisma
 // cannot express live in the migration SQL: one WON and one LOST stage per
 // tenant, unique (tenantId, legacyKey), probability CHECKs per kind.
+model Pipeline {
+  id        String          @id @default(cuid())
+  tenantId  String
+  name      String
+  isDefault Boolean         @default(false)
+  assignMasterOnClaim Boolean @default(false)
+  createdAt DateTime        @default(now())
+  tenant    Tenant          @relation(fields: [tenantId], references: [id])
+  stages    PipelineStage[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+}
+
 model PipelineStage {
   id          String            @id @default(cuid())
   tenantId    String
+  pipelineId  String
   name        String
   color       String            @default("blue")
   order       Int
   probability Int
+  hiddenWhenWorking Boolean @default(false)
   kind        PipelineStageKind @default(OPEN)
   legacyKey   String?
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
   tenant      Tenant            @relation(fields: [tenantId], references: [id])
+  pipeline    Pipeline          @relation(fields: [tenantId, pipelineId], references: [tenantId, id])
   deals       Deal[]
+  outboundTunnel PipelineStageTunnel? @relation("TunnelSource")
+  inboundTunnels PipelineStageTunnel[] @relation("TunnelTarget")
 
-  @@index([tenantId, order])
+  @@unique([tenantId, id])
+  @@index([tenantId, pipelineId, order])
+}
+
+model PipelineStageTunnel {
+  tenantId      String
+  sourceStageId String
+  targetStageId String
+  source        PipelineStage @relation("TunnelSource", fields: [tenantId, sourceStageId], references: [tenantId, id], onDelete: Cascade)
+  target        PipelineStage @relation("TunnelTarget", fields: [tenantId, targetStageId], references: [tenantId, id], onDelete: Cascade)
+
+  @@id([tenantId, sourceStageId])
+  @@index([tenantId, targetStageId])
 }
 
 model Activity {
@@ -387,7 +451,7 @@ model KpiTarget {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Cascade)
 
   @@unique([tenantId, userId, month, year])
   @@index([tenantId, userId])

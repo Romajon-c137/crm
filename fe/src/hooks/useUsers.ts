@@ -1,5 +1,7 @@
 "use client";
 
+import { useCallback } from "react";
+import type { UserOption } from "@/lib/validations/users.schema";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { usersService } from "@/services/users.service";
 import { useTranslations } from "next-intl";
@@ -11,12 +13,21 @@ export const userKeys = {
   lists: () => [...userKeys.all, "list"] as const,
 };
 
-export const useGetUsers = () => {
-  return useQuery({
-    queryKey: userKeys.lists(),
-    queryFn: usersService.getAll,
-    staleTime: 30_000,
-  });
+const usersListQuery = {
+  queryKey: userKeys.lists(),
+  queryFn: usersService.getAll,
+  staleTime: 30_000,
+};
+
+export const useGetUsers = () => useQuery(usersListQuery);
+
+export const useUserAvatarUrl = (userId: string, initialUrl?: string | null) => {
+  const select = useCallback((users: UserOption[]) => {
+    const user = users.find(({ id }) => id === userId);
+    return user?.avatarUrl === undefined ? initialUrl ?? null : user.avatarUrl;
+  }, [userId, initialUrl]);
+
+  return useQuery({ ...usersListQuery, select }).data;
 };
 
 export const useUpdateUser = () => {

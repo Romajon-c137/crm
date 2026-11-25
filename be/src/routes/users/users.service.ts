@@ -1,12 +1,25 @@
+import { randomUUID } from 'node:crypto'
+import { Prisma } from '../../../generated/prisma-client/client'
 import { Injectable } from '@nestjs/common'
-import { AppException, RoleErrorCode, UserErrorCode } from 'src/common/errors'
+import { PipelineStageErrorCode, AppException, RoleErrorCode, UserErrorCode } from 'src/common/errors'
 import { PrismaService } from 'src/common/services/prisma.service'
 import { RedisService } from 'src/common/services/redis.service'
 import { SessionRevocationService } from 'src/common/services/session-revocation.service'
-import { AVATAR_ALLOWED_MIME, AVATAR_MAX_BYTES, CloudinaryService } from 'src/common/services/cloudinary.service'
 import { rootLogger } from 'src/common/logger/root-logger'
 import { AuditLogsService } from '../audit-logs/audit-logs.service'
-import { UpdateUserType, UpdateMeType } from './users.dto'
+import { UpdateUserType, UpdateMeType, type UpdateRolePipelineVisibilityDto } from './users.dto'
+
+export const AVATAR_MAX_BYTES = 2 * 1024 * 1024
+
+function getAvatarMimeType(buffer: Buffer) {
+  const header = buffer.toString('hex', 0, 8)
+  if (header.startsWith('ffd8ff')) return 'image/jpeg'
+  if (header === '89504e470d0a1a0a') return 'image/png'
+  if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') {
+    return 'image/webp'
+  }
+  return null
+}
 
 const log = rootLogger.child({ context: 'UsersService' })
 
@@ -15,12 +28,19 @@ const log = rootLogger.child({ context: 'UsersService' })
 // and never receives mail.
 export const deletedUserEmail = (userId: string) => `deleted+${userId}@deleted.invalid`
 
+function defaultRoleConditions(role: string, subject: string): Prisma.InputJsonObject | null {
+  if (role !== 'SALES_REP') return null
+  if (['Contact', 'Deal'].includes(subject)) return { ownerId: '${user.id}' }
+  if (['Activity', 'KpiTarget'].includes(subject)) return { userId: '${user.id}' }
+  if (subject === 'Report') return { view: { $in: ['team', 'activity'] } }
+  return null
+}
+
 @Injectable()
 export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redisService: RedisService,
-    private readonly cloudinary: CloudinaryService,
     private readonly sessionRevocation: SessionRevocationService,
     private readonly auditLogsService: AuditLogsService,
   ) {}
@@ -63,48 +83,65 @@ export class UsersService {
     return this.toProfile(updated)
   }
 
-  async updateMyAvatar(userId: string, file?: Express.Multer.File) {
-    if (!file || !file.buffer?.length) {
-      throw AppException.badRequest(UserErrorCode.AVATAR_FILE_MISSING, 'No avatar file was uploaded')
-    }
-    if (!AVATAR_ALLOWED_MIME.includes(file.mimetype as (typeof AVATAR_ALLOWED_MIME)[number])) {
-      throw AppException.unprocessable(UserErrorCode.AVATAR_INVALID_TYPE, 'Avatar must be a JPEG, PNG or WebP image')
-    }
-    if (file.size > AVATAR_MAX_BYTES) {
-      throw AppException.unprocessable(UserErrorCode.AVATAR_TOO_LARGE, 'Avatar file is too large')
-    }
-
-    const avatarUrl = await this.cloudinary.uploadAvatar(file.buffer, userId)
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: { avatarUrl },
-      include: { role: true },
+  async getAvatar(userId: string, tenantId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId, tenantId, deletedAt: null },
+      select: { avatar: true },
     })
-    return this.toProfile(updated)
+    if (!user?.avatar) {
+      throw AppException.notFound(UserErrorCode.MEMBER_NOT_FOUND, 'Avatar not found')
+    }
+    return user.avatar
   }
 
-  async removeMyAvatar(userId: string) {
-    await this.cloudinary.deleteAvatar(userId)
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: { avatarUrl: null },
-      include: { role: true },
+  async updateMyAvatar(userId: string, tenantId: string, file?: Express.Multer.File) {
+    if (!file?.buffer?.length) {
+      throw AppException.badRequest(UserErrorCode.AVATAR_FILE_MISSING, 'No avatar file was uploaded')
+    }
+    if (file.buffer.length > AVATAR_MAX_BYTES) {
+      throw AppException.unprocessable(UserErrorCode.AVATAR_TOO_LARGE, 'Avatar file is too large')
+    }
+    const mimeType = getAvatarMimeType(file.buffer)
+    if (!mimeType || mimeType !== file.mimetype) {
+      throw AppException.unprocessable(UserErrorCode.AVATAR_INVALID_TYPE, 'Avatar must be a JPEG, PNG or WebP image')
+    }
+
+    const avatarUrl = `/api/users/${userId}/avatar?v=${randomUUID()}`
+    const avatar = { mimeType, content: Uint8Array.from(file.buffer) }
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id: userId, tenantId, deletedAt: null },
+        data: { avatarUrl },
+        include: { role: true },
+      })
+      await tx.userAvatar.upsert({
+        where: { userId },
+        create: { userId, ...avatar },
+        update: avatar,
+      })
+      return this.toProfile(updated)
     })
-    return this.toProfile(updated)
+  }
+
+  async removeMyAvatar(userId: string, tenantId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id: userId, tenantId, deletedAt: null },
+        data: { avatarUrl: null },
+        include: { role: true },
+      })
+      await tx.userAvatar.deleteMany({ where: { userId } })
+      return this.toProfile(updated)
+    })
   }
 
   async getUsersByTenant(tenantId: string) {
     const users = await this.prisma.user.findMany({
       where: { tenantId, deletedAt: null },
-      include: { role: true },
+      select: { id: true, email: true, name: true, avatarUrl: true, role: { select: { name: true } } },
       orderBy: { name: 'asc' },
     })
-    return users.map((u) => ({
-      id: u.id,
-      email: u.email,
-      name: u.name,
-      role: u.role.name, // Return role name string
-    }))
+    return users.map((user) => this.toProfile(user))
   }
 
   async updateUser(id: string, body: UpdateUserType, tenantId: string, currentUserId: string) {
@@ -243,6 +280,7 @@ export class UsersService {
       id: r.id,
       name: r.name,
       description: r.description,
+      pipelineVisibility: r.pipelineVisibility,
       permissions: r.permissions.map((rp) => ({
         id: rp.permission.id,
         action: rp.permission.action,
@@ -252,11 +290,78 @@ export class UsersService {
     }))
   }
 
+  async updateRolePipelineVisibility(
+    tenantId: string,
+    roleId: string,
+    body: UpdateRolePipelineVisibilityDto,
+  ) {
+    const role = await this.prisma.role.findFirst({ where: { id: roleId, tenantId }, select: { name: true } })
+    if (!role) throw AppException.notFound(RoleErrorCode.NOT_FOUND, 'Role not found')
+    if (role.name === 'ADMIN') {
+      throw AppException.badRequest(RoleErrorCode.SYSTEM_IMMUTABLE_EDIT, 'Administrator permissions are fixed')
+    }
+
+    const where = { id: body.targetId, tenantId }
+    const target = body.target === 'pipeline'
+      ? await this.prisma.pipeline.findFirst({ where, select: { id: true } })
+      : await this.prisma.pipelineStage.findFirst({ where, select: { id: true } })
+    if (!target) throw AppException.notFound(PipelineStageErrorCode.NOT_FOUND, 'Pipeline or stage not found')
+
+    const targetKey = `${body.target}:${target.id}`
+    const key = body.previewOnly !== undefined ? `preview:${targetKey}` : targetKey
+    const value = body.previewOnly !== undefined ? body.previewOnly : body.scope
+    await this.prisma.$executeRaw`
+      UPDATE "Role"
+      SET "pipelineVisibility" = CASE WHEN ${value === 'INHERIT'} THEN "pipelineVisibility" - ${key}::text
+        ELSE "pipelineVisibility" || jsonb_build_object(${key}::text, ${JSON.stringify(value)}::jsonb) END
+      WHERE id = ${roleId} AND "tenantId" = ${tenantId}
+    `
+    await this.redisService.invalidateTenantCache(tenantId)
+  }
+
   // Get list of available system permissions
   async getAllPermissions() {
     return this.prisma.permission.findMany({
       orderBy: [{ subject: 'asc' }, { action: 'asc' }],
     })
+  }
+
+  async updateRolePermissionScope(tenantId: string, roleId: string, permissionId: string, scope: 'NONE' | 'OWN' | 'ALL') {
+    const role = await this.prisma.role.findFirst({ where: { id: roleId, tenantId } })
+    if (!role) throw AppException.notFound(RoleErrorCode.NOT_FOUND, 'Role not found')
+    if (role.name === 'ADMIN') {
+      throw AppException.badRequest(RoleErrorCode.SYSTEM_IMMUTABLE_EDIT, 'Administrator permissions are fixed')
+    }
+
+    const permission = await this.prisma.permission.findUnique({ where: { id: permissionId } })
+    if (!permission) {
+      throw AppException.badRequest(RoleErrorCode.INVALID, 'Permission cannot be edited here')
+    }
+
+    const scoped = ['Contact', 'Deal'].includes(permission.subject)
+    if (scope === 'OWN' && (!scoped || permission.action === 'import')) {
+      throw AppException.badRequest(RoleErrorCode.INVALID, 'This permission does not support ownership scope')
+    }
+
+    const key = { roleId, permissionId }
+    if (scope === 'NONE') {
+      await this.prisma.rolePermission.deleteMany({ where: key })
+    } else {
+      const existing = scoped ? null : await this.prisma.rolePermission.findUnique({
+        where: { roleId_permissionId: key },
+      })
+      const conditions = scope === 'OWN'
+        ? { ownerId: '${user.id}' }
+        : scoped ? Prisma.DbNull : (existing?.conditions ?? defaultRoleConditions(role.name, permission.subject) ?? Prisma.DbNull)
+      await this.prisma.rolePermission.upsert({
+        where: { roleId_permissionId: key },
+        create: { ...key, conditions },
+        update: { conditions },
+      })
+    }
+
+    await this.redisService.delete(`tenant:${tenantId}:role:${role.name}:permissions`)
+    return { message: 'Permission updated successfully' }
   }
 
   // Update permission associations for a role
@@ -269,8 +374,18 @@ export class UsersService {
       throw AppException.notFound(RoleErrorCode.NOT_FOUND, 'Role not found')
     }
 
+    if (role.name === 'ADMIN') {
+      throw AppException.badRequest(RoleErrorCode.SYSTEM_IMMUTABLE_EDIT, 'Administrator permissions are fixed')
+    }
+
     // 2. Update permission associations in transaction
     await this.prisma.$transaction(async (tx) => {
+      const previous = await tx.rolePermission.findMany({
+        where: { roleId },
+        select: { permissionId: true, conditions: true },
+      })
+      const previousConditions = new Map(previous.map((grant) => [grant.permissionId, grant.conditions]))
+
       // Delete all old permission associations of this role
       await tx.rolePermission.deleteMany({
         where: { roleId },
@@ -284,26 +399,15 @@ export class UsersService {
         })
 
         for (const perm of permissions) {
-          let conditions: Record<string, any> | null = null
-
-          // Auto-assign default ABAC conditions for the SALES_REP role
-          if (role.name === 'SALES_REP') {
-            if (['Contact', 'Deal'].includes(perm.subject)) {
-              conditions = { ownerId: '${user.id}' }
-            } else if (perm.subject === 'Activity') {
-              conditions = { userId: '${user.id}' }
-            } else if (perm.subject === 'KpiTarget') {
-              conditions = { userId: '${user.id}' }
-            } else if (perm.subject === 'Report') {
-              conditions = { view: { $in: ['team', 'activity'] } }
-            }
-          }
+          const conditions = previousConditions.has(perm.id)
+            ? previousConditions.get(perm.id)
+            : defaultRoleConditions(role.name, perm.subject)
 
           await tx.rolePermission.create({
             data: {
               roleId,
               permissionId: perm.id,
-              conditions: conditions as any,
+              conditions: conditions ?? Prisma.DbNull,
             },
           })
         }

@@ -19,6 +19,9 @@ import { SelectionCheckbox, selectAllChecked } from "./SelectionCheckbox";
 interface Props {
   stage: BoardColumnStage;
   deals: Deal[];
+  today: string;
+  isFirstStage: boolean;
+  archive?: boolean;
   onEdit: (deal: Deal) => void;
   onDelete: (deal: Deal) => void;
   // The column's stage decides whether archiving asks for confirmation
@@ -28,7 +31,6 @@ interface Props {
 }
 
 function formatTotal(total: number, units: { billion: string; million: string }): string {
-  if (total === 0) return "—";
   const millions = total / 1_000_000;
   if (millions >= 1000) return `${(millions / 1000).toFixed(1).replace(".0", "")} ${units.billion}`;
   return `${millions % 1 === 0 ? millions : millions.toFixed(1)}${units.million}`;
@@ -37,6 +39,9 @@ function formatTotal(total: number, units: { billion: string; million: string })
 export function KanbanColumn({
   stage,
   deals,
+  today,
+  isFirstStage,
+  archive = false,
   onEdit,
   onDelete,
   onArchive,
@@ -50,10 +55,9 @@ export function KanbanColumn({
   const isWon = stage.kind === "WON";
 
   // Column is droppable target — id = PipelineStage id
-  const { setNodeRef, isOver } = useDroppable({ id: stage.id });
+  const { setNodeRef, isOver } = useDroppable({ id: stage.id, disabled: archive });
 
   const totalValue = deals.reduce((sum, d) => sum + Number(d.value), 0);
-  const isEmpty = deals.length === 0;
 
   // SortableContext needs id list in current order
   const dealIds = deals.map((d) => d.id);
@@ -68,61 +72,36 @@ export function KanbanColumn({
   // Columns share the width down to 220px; past that the board scrolls sideways.
   return (
     <div className="flex flex-col flex-1 min-w-[220px] group/col h-full overflow-hidden">
-      {/* ── Column header ─────────────────────────────────────────────── */}
-      <div className="pb-3 pl-0.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            {selectionMode && (
-              <SelectionCheckbox
-                checked={selectAllChecked(columnSelection)}
-                onCheckedChange={() => toggleDeals(dealIds)}
-                disabled={isEmpty}
-                aria-label={t("archive.selectAll")}
-                title={t("archive.selectAll")}
-              />
-            )}
-            <div
-              className="size-2 rounded-full shrink-0"
-              style={{ background: colors.dot }}
-            />
-            <span
-              className="text-foreground truncate"
-              style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.2 }}
-            >
-              {stageLabel(stage)}
-            </span>
-            <span
-              className="rounded-full px-1.5 tabular-nums shrink-0"
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                color: colors.text,
-                background: colors.bg,
-              }}
-            >
-              {deals.length}
-            </span>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-6 shrink-0 text-muted-foreground hover:text-primary hover:bg-primary/8"
-            title={t("column.addDeal")}
-            aria-label={t("column.addDeal")}
-            onClick={() => onAddDeal(stage.id)}
-          >
-            <Plus size={14} />
-          </Button>
-        </div>
-        <p
-          className="pl-4 mt-0.5 text-muted-foreground tabular-nums"
-          style={{ fontSize: 12 }}
-        >
-          {isEmpty
-            ? t("column.noDeals")
-            : t("column.summary", { count: deals.length, total: formatTotal(totalValue, units) })}
-        </p>
+      <div className="mb-2 flex min-w-0 items-center gap-2 px-0.5">
+        {selectionMode && (
+          <SelectionCheckbox
+            checked={selectAllChecked(columnSelection)}
+            onCheckedChange={() => toggleDeals(dealIds)}
+            disabled={!dealIds.length}
+            aria-label={t("archive.selectAll")}
+            title={t("archive.selectAll")}
+          />
+        )}
+        <span aria-hidden="true" className="h-3.5 w-0.5 shrink-0 rounded-full" style={{ backgroundColor: colors.dot }} />
+        <h2 className="min-w-0 truncate text-sm font-semibold" title={archive ? t("archive.column") : stageLabel(stage)}>{archive ? t("archive.column") : stageLabel(stage)}</h2>
+        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{deals.length}</span>
+        {totalValue !== 0 && (
+          <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+            {formatTotal(totalValue, units)}
+          </span>
+        )}
       </div>
+      {!archive && <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="mb-2 h-7 w-full shrink-0 gap-1.5 bg-muted/70 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+        aria-label={isFirstStage ? t("column.quickDeal") : t("column.addDeal")}
+        onClick={() => onAddDeal(stage.id)}
+      >
+        <Plus size={13} aria-hidden="true" />
+        {isFirstStage && t("column.quickDeal")}
+      </Button>}
 
       {/* ── Droppable + Sortable zone ──────────────────────────────────── */}
       <div
@@ -135,59 +114,19 @@ export function KanbanColumn({
         )}
       >
         <SortableContext items={dealIds} strategy={verticalListSortingStrategy}>
-          {isEmpty ? (
-            <div
-              className={cn(
-                "flex flex-col items-center justify-center gap-2.5 flex-grow",
-                "min-h-[80px] rounded-lg border-[1.5px] border-dashed transition-all duration-150",
-                isOver
-                  ? "border-primary/50 bg-primary/5"
-                  : "border-border/50 bg-transparent",
-              )}
-            >
-              <p
-                className="text-muted-foreground/60 select-none"
-                style={{ fontSize: 12 }}
-              >
-                {t("column.dropHint")}
-              </p>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 gap-1.5 text-muted-foreground hover:text-primary hover:bg-primary/8 px-3"
-                style={{ fontSize: 12 }}
-                onClick={() => onAddDeal(stage.id)}
-              >
-                <Plus size={12} />
-                {t("column.addDeal")}
-              </Button>
-            </div>
-          ) : (
-            deals.map((deal) => (
-              <DealCard
-                key={deal.id}
-                deal={deal}
-                isWon={isWon}
-                onEdit={() => onEdit(deal)}
-                onDelete={() => onDelete(deal)}
-                onArchive={() => onArchive(deal, stage)}
-                onUnarchive={() => onUnarchive(deal)}
-              />
-            ))
-          )}
+          {deals.map((deal) => (
+            <DealCard
+              key={deal.id}
+              deal={deal}
+              today={today}
+              isWon={isWon}
+              onEdit={() => onEdit(deal)}
+              onDelete={() => onDelete(deal)}
+              onArchive={() => onArchive(deal, stage)}
+              onUnarchive={() => onUnarchive(deal)}
+            />
+          ))}
         </SortableContext>
-        {!isEmpty && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 gap-1.5 text-muted-foreground hover:text-primary hover:bg-primary/8 px-3 mt-1 shrink-0"
-            style={{ fontSize: 12 }}
-            onClick={() => onAddDeal(stage.id)}
-          >
-            <Plus size={12} />
-            {t("column.addDeal")}
-          </Button>
-        )}
       </div>
     </div>
   );

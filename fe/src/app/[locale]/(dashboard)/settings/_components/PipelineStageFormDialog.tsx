@@ -11,6 +11,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
@@ -42,6 +43,7 @@ const toFormValues = (stage: PipelineStage | null): PipelineStageFormValues => {
   if (stage.kind !== "OPEN") return { ...NEW_STAGE, name: stage.name };
   return {
     name: stage.name,
+    hiddenWhenWorking: stage.hiddenWhenWorking ?? false,
     color: isOpenStageColor(stage.color) ? stage.color : NEW_STAGE.color,
     probability: stage.probability,
   };
@@ -51,21 +53,23 @@ const inputCls =
   "h-10 rounded-[10px] border-[#E8E7E2] dark:border-border text-[#1A1A18] dark:text-foreground focus-visible:ring-[#534AB7]/30 focus-visible:border-[#534AB7]";
 
 interface Props {
+  pipelineId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   // null creates a new open stage
   stage: PipelineStage | null;
+  initialHidden?: boolean;
 }
 
-export function PipelineStageFormDialog({ open, onOpenChange, stage }: Props) {
+export function PipelineStageFormDialog({ open, onOpenChange, stage, pipelineId, initialHidden = false }: Props) {
   const t = useTranslations("settings.pipelineStages");
   const tCommon = useTranslations("common");
   const getApiError = useApiError();
-  const createStage = useCreatePipelineStage();
-  const updateStage = useUpdatePipelineStage();
+  const createStage = useCreatePipelineStage(pipelineId);
+  const updateStage = useUpdatePipelineStage(pipelineId);
 
   const isSystem = !!stage && stage.kind !== "OPEN";
-  const initial = useMemo(() => toFormValues(stage), [stage]);
+  const initial = useMemo(() => stage ? toFormValues(stage) : { ...NEW_STAGE, hiddenWhenWorking: initialHidden }, [stage, initialHidden]);
   const isPending = createStage.isPending || updateStage.isPending;
 
   const {
@@ -101,7 +105,10 @@ export function PipelineStageFormDialog({ open, onOpenChange, stage }: Props) {
       return;
     }
     // The PATCH body is strict: only changed fields, only the name for WON/LOST.
-    const data = changedStageFields(initial, values, stage.kind);
+    const data = {
+      ...changedStageFields(initial, values, stage.kind),
+      ...(!isSystem && initial.hiddenWhenWorking !== values.hiddenWhenWorking && { hiddenWhenWorking: values.hiddenWhenWorking }),
+    };
     if (Object.keys(data).length === 0) {
       close();
       return;
@@ -150,6 +157,12 @@ export function PipelineStageFormDialog({ open, onOpenChange, stage }: Props) {
 
           {!isSystem && (
             <>
+              <Controller control={control} name="hiddenWhenWorking" render={({ field }) => (
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={field.value ?? false} onCheckedChange={(checked) => field.onChange(checked === true)} />
+                  {t("hiddenWhenWorking")}
+                </label>
+              )} />
               {/* Color */}
               <div className="flex flex-col gap-1.5">
                 <Label className="text-[#1A1A18] dark:text-foreground" style={{ fontSize: 13 }}>

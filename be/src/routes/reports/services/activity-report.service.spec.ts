@@ -23,7 +23,7 @@ const report = async (tasks: ReturnType<typeof task>[]) => {
   }
   const service = new ActivityReportService(
     repo as never,
-    { createForUser: () => Promise.resolve(adminAbility()) } as never,
+    { getPipelineVisibility: async () => null, createForUser: () => Promise.resolve(adminAbility()) } as never,
   )
   return ActivitiesReportResDto.schema.parse(await service.getActivitiesReport('2026-06-01', '2026-06-30', ADMIN))
 }

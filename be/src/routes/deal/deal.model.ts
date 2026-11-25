@@ -15,7 +15,11 @@ export const DealStageConst = {
 
 export type DealStageType = (typeof DealStageConst)[keyof typeof DealStageConst]
 
+export const DealDeadlineSchema = z.iso.date()
+
 export const DealBaseSchema = z.object({
+  deadline: z.union([DealDeadlineSchema, z.date().transform((date) => date.toISOString().slice(0, 10))]).nullable().optional(),
+  number: z.number().int().min(1).optional(),
   id: z.string(),
   contactId: z.string(),
   tenantId: z.string(),
@@ -82,6 +86,7 @@ export const UpdateDealBodySchema = z
     ownerId: z.string().optional(),
     value: z.coerce.number().nonnegative().optional(),
     closeDate: zIsoDatetime.nullable().optional(),
+    deadline: DealDeadlineSchema.nullable().optional(),
     note: z.string().nullable().optional(),
   })
   .strict()
@@ -121,7 +126,11 @@ export type UpdateDealPaymentStatusResType = UpdateDealResType
 // ─────────────────────────────────────────
 // GET ONE — GET /deals/:id
 // ─────────────────────────────────────────
+const DealMasterSchema = z.object({ id: z.string(), name: z.string() }).nullable().optional()
+
 export const GetDealResSchema = DealBaseSchema.omit({ deletedAt: true }).extend({
+  master: DealMasterSchema,
+  masterEnabled: z.boolean().optional(),
   stageId: z.string().nullable(),
   archivedAt: zDate.nullable(),
   contact: z.object({
@@ -217,11 +226,14 @@ export type GetPipelineQueryType = z.infer<typeof GetPipelineQuerySchema>
 // Columns are the tenant's pipeline stages in order. Archived deals are left
 // out unless includeArchived=true.
 export const GetBoardQuerySchema = GetPipelineQuerySchema.extend({
+  pipelineId: z.string().min(1).optional(),
   includeArchived: z.enum(['true', 'false']).optional(),
 })
 export type GetBoardQueryType = z.infer<typeof GetBoardQuerySchema>
 
 export const BoardDealCardSchema = DealCardSchema.extend({
+  canOpen: z.boolean().optional(),
+  master: DealMasterSchema,
   // Delivery address lives in the contact's "address" field; the mobile card shows it and a call button.
   contact: DealCardSchema.shape.contact.extend({
     phone: z.string().nullable(),
@@ -234,6 +246,7 @@ export const BoardDealCardSchema = DealCardSchema.extend({
 export type BoardDealCardRes = z.infer<typeof BoardDealCardSchema>
 
 export const BoardColumnStageSchema = PipelineStageSchema.pick({
+  hiddenWhenWorking: true,
   id: true,
   name: true,
   color: true,

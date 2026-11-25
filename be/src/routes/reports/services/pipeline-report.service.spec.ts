@@ -32,7 +32,7 @@ const analyse = async (tables: Pick<ReportsDbTables, 'pipelineStages' | 'deals'>
   const db = buildReportsDb({ users: USERS, kpiTargets: KPI_TARGETS, ...tables }) as never
   const service = new PipelineReportService(
     new ReportsRepository(db),
-    { createForUser: () => Promise.resolve(adminAbility()) } as never,
+    { getPipelineVisibility: async () => null, createForUser: () => Promise.resolve(adminAbility()) } as never,
     new PipelineStagesRepository(db),
   )
   // The global ZodSerializerInterceptor parses the response with this schema.

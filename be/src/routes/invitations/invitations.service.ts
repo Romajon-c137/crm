@@ -13,6 +13,7 @@ import { PrismaService } from 'src/common/services/prisma.service'
 import { getRoleWeight, getRequesterRoleWeight } from 'src/common/constants/role-hierarchy.constant'
 import { AccessTokenPayload } from 'src/common/types/jwt.type'
 import { rootLogger } from 'src/common/logger/root-logger'
+import { PrismaClientKnownRequestError } from '../../../generated/prisma-client/internal/prismaNamespace'
 
 // Module-level logger; `requestId` is attached from CLS per request. The invite
 // `token` (a uuid that grants account creation) and the `inviteLink` are
@@ -109,7 +110,7 @@ export class InvitationsService {
 
   // ─── REVOKE INVITATION ────────────────────────────────────────────────────
 
-  async revokeInvitation(id: string, tenantId: string) {
+  async revokeInvitation(id: string, tenantId: string, currentUser: AccessTokenPayload) {
     const invitation = await this.invitationRepo.findByIdAndTenant(id, tenantId)
     if (!invitation) {
       log.warn({ event: 'invitation.revoke.rejected', invitationId: id, tenantId, reason: 'not_found' })
@@ -119,8 +120,14 @@ export class InvitationsService {
       )
     }
 
+    this.assertAssignableRole(invitation.role.name, currentUser.role)
+
+    const result = await this.invitationRepo.revokePending(id, invitation.token)
+    if (result.count !== 1) {
+      throw AppException.badRequest(InvitationErrorCode.NOT_PENDING, 'Invitation state changed before revocation')
+    }
     log.info({ event: 'invitation.revoked', invitationId: id, tenantId })
-    return this.invitationRepo.deleteById(id)
+    return result
   }
 
   // ─── VERIFY TOKEN ─────────────────────────────────────────────────────────
@@ -162,33 +169,27 @@ export class InvitationsService {
   // ─── ACCEPT INVITATION ────────────────────────────────────────────────────
 
   async acceptInvitation(body: AcceptInvitationType) {
-    const invitation = await this.invitationRepo.findByTokenOnly(body.token)
-    if (!invitation || invitation.status !== 'PENDING' || invitation.expiresAt < new Date()) {
+    const hashedPassword = await this.hashingService.hash(body.password)
+    let newUser
+    try {
+      newUser = await this.sharedUserRepo.createUserAndAcceptInvitation({
+        token: body.token,
+        name: body.name,
+        hashedPassword,
+      })
+    } catch (error) {
+      if (error instanceof PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw AppException.conflict(
+          InvitationErrorCode.EMAIL_IN_OTHER_WORKSPACE,
+          'This email is already registered in another workspace',
+        )
+      }
+      throw error
+    }
+    if (!newUser) {
       log.warn({ event: 'invitation.accept.rejected', reason: 'invalid_or_expired' })
       throw AppException.badRequest(InvitationErrorCode.TOKEN_INVALID, 'Invitation is invalid or has expired')
     }
-    const existingUser = await this.sharedUserRepo.findUniqueEmail(invitation.email)
-    if (existingUser) {
-      log.warn({
-        event: 'invitation.accept.rejected',
-        invitationId: invitation.id,
-        email: invitation.email,
-        reason: 'user_exists',
-      })
-      throw AppException.conflict(
-        InvitationErrorCode.EMAIL_IN_OTHER_WORKSPACE,
-        'This email is already registered in another workspace',
-      )
-    }
-    const hashedPassword = await this.hashingService.hash(body.password)
-    const newUser = await this.sharedUserRepo.createUserAndAcceptInvitation({
-      email: invitation.email,
-      name: body.name,
-      hashedPassword,
-      roleId: invitation.roleId, // Pass invitation roleId
-      tenantId: invitation.tenantId,
-      invitationId: invitation.id,
-    })
     // Sign tokens
     const [accessToken, refreshToken] = await Promise.all([
       this.tokenService.signAccessToken({
@@ -200,15 +201,14 @@ export class InvitationsService {
     ])
     const decoded = await this.tokenService.verifyRefreshToken(refreshToken)
     const ttlSeconds = Math.max(0, Math.floor(decoded.exp - Date.now() / 1000))
-    await this.redisService.set(
-      `auth:refresh:${refreshToken}`,
+    await this.redisService.storeRefreshSession(
+      refreshToken,
       { userId: newUser.id, role: newUser.role, tenantId: newUser.tenantId },
       ttlSeconds,
     )
     log.info({
       event: 'invitation.accepted',
-      invitationId: invitation.id,
-      email: invitation.email,
+      invitationId: newUser.invitationId,
       tenantId: newUser.tenantId,
       userId: newUser.id,
     })
@@ -234,6 +234,7 @@ export class InvitationsService {
         'Only invitations in the pending state can be edited',
       )
     }
+    this.assertAssignableRole(invitation.role.name, currentUser.role)
     const updateData: {
       token: string
       expiresAt: Date
@@ -254,15 +255,13 @@ export class InvitationsService {
     if (body.role) {
       const dbRole = await this.prismaService.role.findFirst({ where: { tenantId, name: body.role } })
       if (!dbRole) throw AppException.badRequest(RoleErrorCode.INVALID, 'Invalid role')
-      if (getRoleWeight(dbRole.name) > getRequesterRoleWeight(currentUser.role)) {
-        throw AppException.forbidden(
-          InvitationErrorCode.ROLE_ABOVE_SELF,
-          'You cannot assign a role higher than your own',
-        )
-      }
+      this.assertAssignableRole(dbRole.name, currentUser.role)
       updateData.roleId = dbRole.id
     }
-    const updatedInvitation = await this.invitationRepo.update(id, updateData)
+    const updatedInvitation = await this.invitationRepo.updatePending(id, invitation.token, updateData)
+    if (!updatedInvitation) {
+      throw AppException.badRequest(InvitationErrorCode.NOT_PENDING, 'Invitation state changed before update')
+    }
     const tenant = await this.sharedUserRepo.findTenantUnique(tenantId)
     const inviteLink = `${envConfig.FRONTEND_URL}/invite?token=${updateData.token}`
     await this.mailService.sendInvitationEmail({
@@ -281,6 +280,15 @@ export class InvitationsService {
     return {
       ...updatedInvitation,
       role: updatedInvitation.role.name,
+    }
+  }
+
+  private assertAssignableRole(role: string, requesterRole: string) {
+    if (getRoleWeight(role) > getRequesterRoleWeight(requesterRole)) {
+      throw AppException.forbidden(
+        InvitationErrorCode.ROLE_ABOVE_SELF,
+        'You cannot modify an invitation with a role higher than your own',
+      )
     }
   }
 }

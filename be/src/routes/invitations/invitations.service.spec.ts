@@ -27,21 +27,27 @@ import { AccessTokenPayload } from 'src/common/types/jwt.type'
 describe('InvitationsService', () => {
   let service: InvitationsService
 
-  const mockHashingService = {}
-  const mockTokenService = {}
+  const mockHashingService = { hash: jest.fn() }
+  const mockTokenService = {
+    signAccessToken: jest.fn(),
+    signRefreshToken: jest.fn(),
+    verifyRefreshToken: jest.fn(),
+  }
   const mockMailService = {
     sendInvitationEmail: jest.fn(),
   }
-  const mockRedisService = {}
+  const mockRedisService = { storeRefreshSession: jest.fn() }
   const mockSharedUserRepo = {
     findUniqueEmail: jest.fn(),
     findTenantUnique: jest.fn(),
+    createUserAndAcceptInvitation: jest.fn(),
   }
   const mockInvitationRepo = {
     deleteManyByEmail: jest.fn(),
     create: jest.fn(),
     findByIdAndTenant: jest.fn(),
-    update: jest.fn(),
+    updatePending: jest.fn(),
+    revokePending: jest.fn(),
   }
   const mockPrismaService = {
     role: {
@@ -126,12 +132,64 @@ describe('InvitationsService', () => {
     })
   })
 
+  describe('acceptInvitation', () => {
+    it('stores the invitation refresh token through the indexed session contract', async () => {
+      mockHashingService.hash.mockResolvedValue('hashed')
+      mockSharedUserRepo.createUserAndAcceptInvitation.mockResolvedValue({
+        id: 'new-user',
+        role: ROLE.SALES_REP,
+        tenantId,
+        invitationId: 'inv-1',
+      })
+      mockTokenService.signAccessToken.mockResolvedValue('access-token')
+      mockTokenService.signRefreshToken.mockResolvedValue('refresh-token')
+      mockTokenService.verifyRefreshToken.mockResolvedValue({ exp: Math.floor(Date.now() / 1000) + 3600 })
+
+      await service.acceptInvitation({
+        token: 'invite-token',
+        name: 'New user',
+        password: 'Password1!',
+        confirmPassword: 'Password1!',
+      })
+
+      expect(mockRedisService.storeRefreshSession).toHaveBeenCalledWith(
+        'refresh-token',
+        { userId: 'new-user', role: ROLE.SALES_REP, tenantId },
+        expect.any(Number),
+      )
+    })
+
+    it('rejects when the transaction cannot consume the current pending token', async () => {
+      mockHashingService.hash.mockResolvedValue('hashed')
+      mockSharedUserRepo.createUserAndAcceptInvitation.mockResolvedValue(null)
+
+      await expectAppError(
+        service.acceptInvitation({
+          token: 'stale-token',
+          name: 'New user',
+          password: 'Password1!',
+          confirmPassword: 'Password1!',
+        }),
+        InvitationErrorCode.TOKEN_INVALID,
+        HttpStatus.BAD_REQUEST,
+      )
+
+      expect(mockSharedUserRepo.createUserAndAcceptInvitation).toHaveBeenCalledWith({
+        token: 'stale-token',
+        name: 'New user',
+        hashedPassword: 'hashed',
+      })
+      expect(mockTokenService.signAccessToken).not.toHaveBeenCalled()
+    })
+  })
+
   describe('updateInvitation', () => {
     it('rejects a MANAGER updating an invitation to ADMIN', async () => {
       mockInvitationRepo.findByIdAndTenant.mockResolvedValue({
         id: 'inv-1',
         status: 'PENDING',
         email: 'new@acme.com',
+        role: { name: ROLE.SALES_REP },
       })
       mockPrismaService.role.findFirst.mockResolvedValue({ id: 'role-admin', name: ROLE.ADMIN, tenantId })
 
@@ -141,7 +199,43 @@ describe('InvitationsService', () => {
         HttpStatus.FORBIDDEN,
       )
 
-      expect(mockInvitationRepo.update).not.toHaveBeenCalled()
+      expect(mockInvitationRepo.updatePending).not.toHaveBeenCalled()
+    })
+
+    it('rejects changing the email of an existing ADMIN invitation when the requester is MANAGER', async () => {
+      mockInvitationRepo.findByIdAndTenant.mockResolvedValue({
+        id: 'inv-1',
+        status: 'PENDING',
+        email: 'admin@acme.com',
+        role: { name: ROLE.ADMIN },
+      })
+
+      await expectAppError(
+        service.updateInvitation('inv-1', { email: 'other@acme.com' }, tenantId, managerUser),
+        InvitationErrorCode.ROLE_ABOVE_SELF,
+        HttpStatus.FORBIDDEN,
+      )
+
+      expect(mockInvitationRepo.updatePending).not.toHaveBeenCalled()
+      expect(mockMailService.sendInvitationEmail).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('revokeInvitation', () => {
+    it('rejects revoking an ADMIN invitation when the requester is MANAGER', async () => {
+      mockInvitationRepo.findByIdAndTenant.mockResolvedValue({
+        id: 'inv-1',
+        status: 'PENDING',
+        role: { name: ROLE.ADMIN },
+      })
+
+      await expectAppError(
+        service.revokeInvitation('inv-1', tenantId, managerUser),
+        InvitationErrorCode.ROLE_ABOVE_SELF,
+        HttpStatus.FORBIDDEN,
+      )
+
+      expect(mockInvitationRepo.revokePending).not.toHaveBeenCalled()
     })
   })
 })

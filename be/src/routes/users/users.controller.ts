@@ -1,6 +1,8 @@
 import {
   Controller,
   Get,
+  Header,
+  StreamableFile,
   Patch,
   Delete,
   Put,
@@ -20,9 +22,8 @@ import { RolesGuard } from 'src/common/guards/roles.guard'
 import { Roles } from 'src/common/decorators/roles.decorator'
 import { ROLE } from 'src/common/constants/role.constanst'
 import { AccessTokenPayload } from 'src/common/types/jwt.type'
-import { AVATAR_MAX_BYTES } from 'src/common/services/cloudinary.service'
-import { UsersService } from './users.service'
-import { UpdateUserDto, UpdateMeDto } from './users.dto'
+import { AVATAR_MAX_BYTES, UsersService } from './users.service'
+import { UpdateRolePipelineVisibilityDto, UpdateRolePermissionScopeDto, UpdateUserDto, UpdateMeDto } from './users.dto'
 
 @UseGuards(JwtAuthGuard, TenantStatusGuard)
 @ApiTags('Users')
@@ -68,12 +69,41 @@ export class UsersController {
     }),
   )
   updateMyAvatar(@UploadedFile() file: Express.Multer.File, @CurrentUser() user: AccessTokenPayload) {
-    return this.usersService.updateMyAvatar(user.userId, file)
+    return this.usersService.updateMyAvatar(user.userId, user.tenantId, file)
   }
 
   @Delete('me/avatar')
   removeMyAvatar(@CurrentUser() user: AccessTokenPayload) {
-    return this.usersService.removeMyAvatar(user.userId)
+    return this.usersService.removeMyAvatar(user.userId, user.tenantId)
+  }
+
+  @Get(':id/avatar')
+  @Header('Cache-Control', 'private, no-store')
+  async getAvatar(@Param('id') id: string, @CurrentUser() user: AccessTokenPayload) {
+    const { content, mimeType } = await this.usersService.getAvatar(id, user.tenantId)
+    return new StreamableFile(content, { type: mimeType })
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles(ROLE.ADMIN)
+  @Patch('roles/:roleId/permission-scope')
+  updateRolePermissionScope(
+    @Param('roleId') roleId: string,
+    @Body() body: UpdateRolePermissionScopeDto,
+    @CurrentUser() user: AccessTokenPayload,
+  ) {
+    return this.usersService.updateRolePermissionScope(user.tenantId, roleId, body.permissionId, body.scope)
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles(ROLE.ADMIN)
+  @Patch('roles/:roleId/pipeline-visibility')
+  updateRolePipelineVisibility(
+    @Param('roleId') roleId: string,
+    @Body() body: UpdateRolePipelineVisibilityDto,
+    @CurrentUser() user: AccessTokenPayload,
+  ) {
+    return this.usersService.updateRolePipelineVisibility(user.tenantId, roleId, body)
   }
 
   @UseGuards(RolesGuard)

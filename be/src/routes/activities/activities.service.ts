@@ -16,6 +16,8 @@ import { DealRepository } from '../deal/deal.repo'
 import { RedisService } from 'src/common/services/redis.service'
 import { CaslAbilityFactory } from 'src/common/casl/casl-ability.factory'
 import { subject } from '@casl/ability'
+import type { MongoAbility } from '@casl/ability'
+import type { Prisma } from '../../../generated/prisma-client/client'
 import {
   ACTIVITY_ATTACHMENT_ALLOWED_MIME,
   ACTIVITY_ATTACHMENT_MAX_BYTES,
@@ -72,7 +74,8 @@ export class ActivitiesService {
     if (!deal) throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
 
     const ability = await this.caslAbilityFactory.createForUser(user)
-    if (ability.cannot('read', subject('Deal', deal as any))) {
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if (policy ? !policy.canRead(deal) : ability.cannot('read', subject('Deal', deal as any))) {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
     }
 
@@ -106,7 +109,9 @@ export class ActivitiesService {
       throw AppException.notFound(ContactErrorCode.NOT_FOUND, 'Contact not found')
     }
 
-    const data = await this.activitiesRepo.findAllByContact(contactId)
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    const filters = this.activityReadFilters(ability, user.userId, policy?.dealFilter)
+    const data = await this.activitiesRepo.findAllByContact(contactId, filters)
     return { data }
   }
 
@@ -119,11 +124,12 @@ export class ActivitiesService {
     if (!deal) throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
 
     const ability = await this.caslAbilityFactory.createForUser(user)
-    if (ability.cannot('read', subject('Deal', deal))) {
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if (policy ? !policy.canOpen(deal) : ability.cannot('read', subject('Deal', deal))) {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
     }
 
-    const data = await this.activitiesRepo.findAllByDeal(dealId)
+    const data = await this.activitiesRepo.findAllByDeal(dealId, this.activityReadFilters(ability, user.userId))
     return { data }
   }
 
@@ -133,24 +139,29 @@ export class ActivitiesService {
     user: { userId: string; role: string; tenantId: string },
   ): Promise<GetActivitiesPaginatedResType> {
     const ability = await this.caslAbilityFactory.createForUser(user)
-    const filters: { userId?: string } = {}
-
-    if (ability.cannot('read', 'Activity')) {
-      throw AppException.forbidden(ActivityErrorCode.FORBIDDEN_LIST, 'You do not have permission to view activities')
-    }
-
-    if (ability.cannot('read', subject('Activity', { userId: 'other' } as any))) {
-      filters.userId = user.userId // hard-locked to own userId, query.userId is ignored
-    } else if (query.userId) {
-      filters.userId = query.userId // filter by chosen employee, only when the user has the rights
-    }
-
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    const filters = this.activityReadFilters(ability, user.userId, policy?.dealFilter)
+    if (!filters.userId && query.userId) filters.userId = query.userId
     const { data, total } = await this.activitiesRepo.findAll(query, filters)
     return {
       data,
       total,
       page: query.page,
       limit: query.limit,
+    }
+  }
+
+  private activityReadFilters(
+    ability: MongoAbility,
+    userId: string,
+    visibility?: Prisma.DealWhereInput,
+  ): { userId?: string; visibility?: Prisma.DealWhereInput } {
+    if (ability.cannot('read', 'Activity')) {
+      throw AppException.forbidden(ActivityErrorCode.FORBIDDEN_LIST, 'You do not have permission to view activities')
+    }
+    return {
+      ...(ability.cannot('read', subject('Activity', { userId: 'other' })) && { userId }),
+      ...(visibility && { visibility }),
     }
   }
 

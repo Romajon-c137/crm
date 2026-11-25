@@ -65,8 +65,9 @@ export class InvitationRepository {
     })
   }
 
-  async update(
+  async updatePending(
     id: string,
+    expectedToken: string,
     data: {
       email?: string
       token?: string
@@ -75,9 +76,13 @@ export class InvitationRepository {
       roleId?: string
     },
   ) {
-    return this.prismaService.invitation.update({
-      where: { id },
+    const result = await this.prismaService.invitation.updateMany({
+      where: { id, token: expectedToken, status: 'PENDING' },
       data,
+    })
+    if (result.count !== 1) return null
+    return this.prismaService.invitation.findUnique({
+      where: { id },
       include: { role: true },
     })
   }
@@ -88,9 +93,9 @@ export class InvitationRepository {
     })
   }
 
-  async deleteById(id: string) {
-    return this.prismaService.invitation.delete({
-      where: { id },
+  async revokePending(id: string, expectedToken: string) {
+    return this.prismaService.invitation.deleteMany({
+      where: { id, token: expectedToken, status: 'PENDING' },
     })
   }
 }

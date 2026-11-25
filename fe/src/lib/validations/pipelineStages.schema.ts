@@ -27,6 +27,7 @@ export const PipelineStageSchema = z.object({
   ]),
   legacyKey: z.string().nullable(),
   dealCount: z.number().optional(),
+  hiddenWhenWorking: z.boolean().optional(),
 });
 
 export type PipelineStage = z.infer<typeof PipelineStageSchema>;
@@ -58,6 +59,7 @@ export const PipelineStageFormSchema = z.object({
     .trim()
     .min(1, "nameRequired")
     .max(PIPELINE_STAGE_NAME_MAX, "nameMax"),
+  hiddenWhenWorking: z.boolean().optional(),
   color: z.enum(OPEN_STAGE_COLORS, "colorRequired"),
   probability: z
     .number("probabilityRange")

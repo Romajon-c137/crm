@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { dealsService } from "@/services/deals.service";
 import { useDealPipelineStore } from "@/stores/dealCards-store";
 import { useShallow } from 'zustand/react/shallow'
@@ -23,8 +23,8 @@ import { toast } from "sonner";
 // ─────────────────────────────────────────
 export const dealKeys = {
   all: ["deals"] as const,
-  pipeline: (ownerId?: string, dateFrom?: string, dateTo?: string, search?: string, isPaid?: boolean, includeArchived?: boolean) =>
-    [...dealKeys.all, "pipeline", ownerId, dateFrom, dateTo, search, isPaid, includeArchived] as const,
+  pipeline: (ownerId?: string, dateFrom?: string, dateTo?: string, search?: string, isPaid?: boolean, includeArchived?: boolean, pipelineId?: string) =>
+    [...dealKeys.all, "pipeline", ownerId, dateFrom, dateTo, search, isPaid, includeArchived, pipelineId] as const,
   details: () => [...dealKeys.all, "detail"] as const,
   detail: (id: string) => [...dealKeys.details(), id] as const,
 };
@@ -32,7 +32,7 @@ export const dealKeys = {
 // ─────────────────────────────────────────
 // GET PIPELINE — fetch board columns (GET /deals/board) and sync to Zustand
 // ─────────────────────────────────────────
-export const useGetPipeline = (params?: { ownerId?: string; dateFrom?: string; dateTo?: string; search?: string; isPaid?: boolean; includeArchived?: boolean }) => {
+export const useGetPipeline = (params?: { pipelineId?: string; ownerId?: string; dateFrom?: string; dateTo?: string; search?: string; isPaid?: boolean; includeArchived?: boolean }) => {
   const t = useTranslations("pipeline");
 
   const { setBoard, setLoading, setError } = useDealPipelineStore(
@@ -44,12 +44,12 @@ export const useGetPipeline = (params?: { ownerId?: string; dateFrom?: string; d
   )
 
   const query = useQuery({
-    queryKey: dealKeys.pipeline(params?.ownerId, params?.dateFrom, params?.dateTo, params?.search, params?.isPaid, params?.includeArchived),
+    queryKey: dealKeys.pipeline(params?.ownerId, params?.dateFrom, params?.dateTo, params?.search, params?.isPaid, params?.includeArchived, params?.pipelineId),
     queryFn: () => dealsService.getBoard(params),
     staleTime: 30_000,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (query.data) {
       setBoard(query.data);
       setError(null);
@@ -131,9 +131,9 @@ export const useUpdateDealStage = () => {
       toast.error(getApiError(error, t("stageError")));
     },
 
-    onSuccess: () => {
-      // invalidate to ensure server state is synchronized
+    onSuccess: (_, { id }) => {
       queryClient.invalidateQueries({ queryKey: [...dealKeys.all, "pipeline"] });
+      queryClient.invalidateQueries({ queryKey: dealKeys.detail(id) });
     },
   });
 };

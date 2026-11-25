@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common'
+import { Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import {
   ConnectedSocket,
   MessageBody,
@@ -24,6 +24,8 @@ import {
   MessageDeletedEventPayload,
 } from './chat.service'
 import { CreateMessageBodySchema, MessageBaseType } from './chat.model'
+import { RedisService } from 'src/common/services/redis.service'
+import { SESSION_REVOKED_CHANNEL } from 'src/common/services/session-revocation.service'
 
 function channelRoom(tenantId: string, channelId: string) {
   return `tenant_${tenantId}_channel_${channelId}`
@@ -38,7 +40,7 @@ function channelRoom(tenantId: string, channelId: string) {
   namespace: '/chat',
   cors: { origin: corsOriginValidator, credentials: true },
 })
-export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ChatGateway.name)
 
   @WebSocketServer()
@@ -48,7 +50,21 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly chatService: ChatService,
     private readonly wsJwtGuard: WsJwtGuard,
     private readonly cls: ClsService,
+    private readonly redis: RedisService,
   ) {}
+
+  private unsubscribeSessionRevocation?: () => void
+
+  async onModuleInit() {
+    this.unsubscribeSessionRevocation = await this.redis.subscribe(SESSION_REVOKED_CHANNEL, (payload) => {
+      const userId = (payload as { userId?: unknown })?.userId
+      if (typeof userId === 'string') void this.disconnectUser(userId)
+    })
+  }
+
+  onModuleDestroy() {
+    this.unsubscribeSessionRevocation?.()
+  }
 
   // Autojoin: right after authenticating, the socket joins the room of every
   // channel this user can see (same list as GET /chat/channels, so private
@@ -112,7 +128,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   @SubscribeMessage('joinChannel')
   async handleJoinChannel(@ConnectedSocket() client: Socket, @MessageBody() channelId: string) {
-    const user = this.requireUser(client)
+    const user = await this.requireUser(client)
     if (!user || !channelId) return
 
     try {
@@ -130,7 +146,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   @SubscribeMessage('leaveChannel')
   async handleLeaveChannel(@ConnectedSocket() client: Socket, @MessageBody() channelId: string) {
-    const user = this.requireUser(client)
+    const user = await this.requireUser(client)
     if (!user || !channelId) return
     await client.leave(channelRoom(user.tenantId, channelId))
   }
@@ -140,7 +156,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: { channelId?: string; content?: string },
   ) {
-    const user = this.requireUser(client)
+    const user = await this.requireUser(client)
     if (!user) return
 
     if (!payload?.channelId) {
@@ -201,14 +217,27 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.to(channelRoom(tenantId, channelId)).emit('messageDeleted', { channelId, messageId, deletedAt })
   }
 
-  private requireUser(client: Socket): WsAuthenticatedUser | undefined {
-    const user = client.data.user as WsAuthenticatedUser | undefined
-    if (!user) {
+  private async requireUser(client: Socket): Promise<WsAuthenticatedUser | undefined> {
+    try {
+      const user = await this.wsJwtGuard.authenticate(client)
+      client.data.user = user
+      return user
+    } catch {
       client.emit('error', { message: 'Unauthorized' })
       client.disconnect(true)
       return undefined
     }
-    return user
+  }
+
+  private async disconnectUser(userId: string) {
+    if (!this.server) return
+    const sockets = await this.server.fetchSockets()
+    for (const socket of sockets) {
+      if ((socket.data.user as WsAuthenticatedUser | undefined)?.userId === userId) {
+        socket.emit('error', { message: 'Session revoked' })
+        socket.disconnect(true)
+      }
+    }
   }
 
   private emitError(client: Socket, error: unknown) {

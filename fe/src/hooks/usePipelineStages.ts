@@ -26,7 +26,8 @@ import type {
 // ─────────────────────────────────────────
 export const pipelineStageKeys = {
   all: ["pipeline-stages"] as const,
-  list: () => [...pipelineStageKeys.all, "list"] as const,
+  list: (pipelineId?: string, stageId?: string, all?: boolean) =>
+    [...pipelineStageKeys.all, "list", pipelineId, stageId, all] as const,
 };
 
 // ─────────────────────────────────────────
@@ -34,10 +35,10 @@ export const pipelineStageKeys = {
 // ─────────────────────────────────────────
 // While the stages load `stages` is empty and lookups return undefined, so
 // callers render a neutral fallback instead of crashing.
-export const usePipelineStages = () => {
+export const usePipelineStages = (pipelineId?: string, stageId?: string, all?: boolean) => {
   const query = useQuery({
-    queryKey: pipelineStageKeys.list(),
-    queryFn: pipelineStagesService.getAll,
+    queryKey: pipelineStageKeys.list(pipelineId, stageId, all),
+    queryFn: () => pipelineStagesService.getAll(pipelineId, stageId, all),
     staleTime: 5 * 60_000,
   });
 
@@ -72,6 +73,8 @@ export const usePipelineStages = () => {
   };
 };
 
+export const usePipelineStageCatalog = () => usePipelineStages(undefined, undefined, true);
+
 // ─────────────────────────────────────────
 // STAGE LABEL — localized name of a default stage, own name otherwise
 // ─────────────────────────────────────────
@@ -79,7 +82,7 @@ export const usePipelineStages = () => {
 // and API payloads carry only id and name).
 export const useStageLabel = () => {
   const t = useTranslations("dealStages");
-  const { getStage } = usePipelineStages();
+  const { getStage } = usePipelineStageCatalog();
 
   return useCallback(
     (stage: { id?: string | null; name: string; legacyKey?: string | null }) =>
@@ -119,13 +122,13 @@ export const invalidatePipelineStageDependents = (queryClient: QueryClient) =>
 // CREATE STAGE — new open stage goes before WON
 // ─────────────────────────────────────────
 // Errors are handled by the caller: a taken name is shown at the name field.
-export const useCreatePipelineStage = () => {
+export const useCreatePipelineStage = (pipelineId?: string) => {
   const queryClient = useQueryClient();
   const t = useTranslations("settings.pipelineStages.toasts");
 
   return useMutation({
     mutationFn: (data: CreatePipelineStageBodyType) =>
-      pipelineStagesService.create(data),
+      pipelineStagesService.create(data, pipelineId),
     onSuccess: () => {
       invalidatePipelineStageDependents(queryClient);
       toast.success(t("createSuccess"));
@@ -136,13 +139,13 @@ export const useCreatePipelineStage = () => {
 // ─────────────────────────────────────────
 // UPDATE STAGE — only changed fields, WON/LOST only name
 // ─────────────────────────────────────────
-export const useUpdatePipelineStage = () => {
+export const useUpdatePipelineStage = (pipelineId?: string) => {
   const queryClient = useQueryClient();
   const t = useTranslations("settings.pipelineStages.toasts");
 
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdatePipelineStageBodyType }) =>
-      pipelineStagesService.update(id, data),
+      pipelineStagesService.update(id, data, pipelineId),
     onSuccess: () => {
       invalidatePipelineStageDependents(queryClient);
       toast.success(t("updateSuccess"));
@@ -155,23 +158,23 @@ export const useUpdatePipelineStage = () => {
 // ─────────────────────────────────────────
 // The response carries no dealCount, so the cache is refetched instead of
 // being replaced with it.
-export const useReorderPipelineStages = () => {
+export const useReorderPipelineStages = (pipelineId?: string) => {
   const queryClient = useQueryClient();
   const t = useTranslations("settings.pipelineStages.toasts");
   const getApiError = useApiError();
 
   return useMutation({
     mutationFn: (stageIds: string[]) =>
-      pipelineStagesService.reorder({ stageIds }),
+      pipelineStagesService.reorder({ stageIds }, pipelineId),
 
     onMutate: async (stageIds) => {
-      await queryClient.cancelQueries({ queryKey: pipelineStageKeys.list() });
+      await queryClient.cancelQueries({ queryKey: pipelineStageKeys.list(pipelineId) });
       const previous = queryClient.getQueryData<PipelineStage[]>(
-        pipelineStageKeys.list(),
+        pipelineStageKeys.list(pipelineId),
       );
       if (previous) {
         queryClient.setQueryData<PipelineStage[]>(
-          pipelineStageKeys.list(),
+          pipelineStageKeys.list(pipelineId),
           applyOpenStageOrder(previous, stageIds),
         );
       }
@@ -180,7 +183,7 @@ export const useReorderPipelineStages = () => {
 
     onError: (error, _stageIds, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(pipelineStageKeys.list(), context.previous);
+        queryClient.setQueryData(pipelineStageKeys.list(pipelineId), context.previous);
       }
       toast.error(getApiError(error, t("reorderError")));
     },
@@ -194,14 +197,14 @@ export const useReorderPipelineStages = () => {
 // ─────────────────────────────────────────
 // DELETE STAGE — its deals move to targetStageId
 // ─────────────────────────────────────────
-export const useDeletePipelineStage = () => {
+export const useDeletePipelineStage = (pipelineId?: string) => {
   const queryClient = useQueryClient();
   const t = useTranslations("settings.pipelineStages.toasts");
   const getApiError = useApiError();
 
   return useMutation({
     mutationFn: ({ id, targetStageId }: { id: string; targetStageId: string }) =>
-      pipelineStagesService.delete(id, targetStageId),
+      pipelineStagesService.delete(id, targetStageId, pipelineId),
     onSuccess: () => {
       invalidatePipelineStageDependents(queryClient);
       toast.success(t("deleteSuccess"));

@@ -1,14 +1,17 @@
 "use client";
 
+import { Link } from "@/i18n/navigation";
+import { useAbility } from "@/hooks/useAbility";
+import { pipelineDisplayName } from "@/lib/pipelineName";
 import {
   Plus,
+  Users,
   LayoutGrid,
   List,
   ChevronDown,
   Check,
   Calendar,
   Search,
-  Archive,
   ListChecks,
   X,
 } from "lucide-react";
@@ -23,8 +26,14 @@ import { ListView } from "@/app/[locale]/(dashboard)/pipeline/_components/ListVi
 import { CreateDealSheet } from "@/app/[locale]/(dashboard)/pipeline/_components/CreateDealSheet";
 import { DealBulkActionBar } from "@/app/[locale]/(dashboard)/pipeline/_components/DealBulkActionBar";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
 import {
   Popover,
   PopoverContent,
@@ -32,11 +41,16 @@ import {
 } from "@/components/ui/popover";
 import { Calendar as CalendarPicker } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
+import { usePipelines } from "@/hooks/usePipelines";
 import { useGetUsers } from "@/hooks/useUsers";
 import { dealBulkArchiveKey } from "@/hooks/useDeals";
 import { useDealSelectionStore } from "@/stores/dealSelection-store";
 import { DesktopOnly } from "@/components/desktop-only";
 import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
+
+const toolbarPill =
+  "flex shrink-0 items-center gap-1 h-6 max-md:min-h-10 px-2.5 whitespace-nowrap rounded-full border border-border bg-background text-xs transition-colors cursor-pointer";
+const toolbarPillMuted = "text-muted-foreground hover:text-foreground";
 
 // ─── PERIOD FILTER ────────────────────────────────────────────────────────────
 function PeriodFilter({
@@ -85,12 +99,11 @@ function PeriodFilter({
       <PopoverTrigger asChild>
         <button
           className={cn(
-            "flex items-center gap-1 h-6 max-md:min-h-10 px-2.5 rounded-full border border-border bg-background transition-colors cursor-pointer",
+            toolbarPill,
             dateRange?.from
               ? "text-foreground"
-              : "text-muted-foreground hover:text-foreground",
+              : toolbarPillMuted,
           )}
-          style={{ fontSize: 12 }}
         >
           <Calendar size={11} />
           {label}
@@ -294,10 +307,22 @@ function RepRow({
 
 export default function Pipeline() {
   const t = useTranslations("pipeline");
+  const tPipelines = useTranslations("salesPipelines");
+  const tNav = useTranslations("sidebar.nav");
+  const { can } = useAbility();
+  const { data: pipelines, isError: pipelinesError } = usePipelines();
+  const [requestedPipelineId, setPipelineId] = useState<string>();
+  const selectedPipeline = pipelines?.find(({ id, isDefault }) =>
+    requestedPipelineId ? id === requestedPipelineId : isDefault,
+  ) ?? pipelines?.[0];
+  const pipelineId = selectedPipeline?.isDefault ? undefined : selectedPipeline?.id;
+  const pipelineLabel = (pipeline: NonNullable<typeof selectedPipeline>) =>
+    pipelineDisplayName(pipeline, tPipelines("default"));
   const [createOpen, setCreateOpen] = useState(false);
   const [createDefaultStageId, setCreateDefaultStageId] = useState<
     string | undefined
   >(undefined);
+  const [inProgressOnly, setInProgressOnly] = useState(true);
   const [viewMode, setViewMode] = useState<"kanban" | "list">("kanban");
   const [selectedOwnerId, setSelectedOwnerId] = useState<string | undefined>(
     undefined,
@@ -308,7 +333,6 @@ export default function Pipeline() {
   const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
   const [isPaidFilter, setIsPaidFilter] = useState<boolean | undefined>(undefined);
   // Shared by the board and the list: both read the same GET /deals/board query
-  const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState("");
   const [debouncedSearch] = useDebounceValue(search, 300);
 
@@ -336,7 +360,7 @@ export default function Pipeline() {
   // keep the mode. Search counts once debounced, when the query changes.
   useEffect(() => {
     clearSelection();
-  }, [selectedOwnerId, dateFrom, dateTo, debouncedSearch, isPaidFilter, showArchived, viewMode, clearSelection]);
+  }, [pipelineId, inProgressOnly, selectedOwnerId, dateFrom, dateTo, debouncedSearch, isPaidFilter, viewMode, clearSelection]);
 
   // The store outlives the page: leave the mode when navigating away
   useEffect(() => exitSelection, [exitSelection]);
@@ -360,24 +384,93 @@ export default function Pipeline() {
   return (
     <div className="flex h-full flex-col flex-1 min-w-0 overflow-hidden">
       {/* Top bar */}
-      <header className="h-14 shrink-0 border-b bg-background flex items-center justify-between px-6 gap-3 max-md:h-auto max-md:min-h-14 max-md:flex-wrap max-md:px-3 max-md:py-2">
-        {/* Left: title + period selector */}
-        <div className="flex items-center gap-3 max-md:w-full max-md:flex-wrap">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b bg-background px-6 py-2 max-md:px-3">
+        {/* Pipeline and filters */}
+        <div className="flex min-w-0 flex-1 basis-[22rem] flex-wrap items-center gap-2 max-md:basis-full">
           <h1
             className="text-foreground tracking-tight"
             style={{ fontSize: 15, fontWeight: 600, lineHeight: 1 }}
           >
-            {t("title")}
+            CRM
           </h1>
+          {pipelines?.length ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={tPipelines("select")}
+                  className={cn(toolbarPill, "h-auto min-h-6 max-w-full whitespace-normal py-1 text-left", pipelineId ? "text-foreground" : toolbarPillMuted)}
+                >
+                  <span className="min-w-0 wrap-anywhere">
+                    {selectedPipeline ? pipelineLabel(selectedPipeline) : tPipelines("select")}
+                  </span>
+                  <ChevronDown size={11} className="shrink-0" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="max-h-64 max-w-64 overflow-y-auto">
+                <DropdownMenuRadioGroup
+                  value={selectedPipeline?.id}
+                  onValueChange={(id) => {
+                    setPipelineId(pipelines.find((pipeline) => pipeline.id === id)?.isDefault ? undefined : id);
+                  }}
+                >
+                  {pipelines.map((pipeline) => (
+                    <DropdownMenuRadioItem key={pipeline.id} value={pipeline.id} className="break-all">
+                      {pipelineLabel(pipeline)}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          {pipelinesError && <span role="alert">{tPipelines("loadError")}</span>}
+          {can("read", "Contact") && (
+            <Link href="/contacts" className={cn(toolbarPill, toolbarPillMuted)}>
+              <Users size={14} aria-hidden="true" />
+              {tNav("contacts")}
+            </Link>
+          )}
           <PeriodFilter
             dateRange={dateRange}
             onDateRangeChange={setDateRange}
           />
+          <div className="relative max-md:w-full">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
+            <Input
+              placeholder={t("toolbar.searchPlaceholder")}
+              className="h-8 pl-8 w-44 max-md:w-full text-xs bg-background border-border"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+
+          <RepFilter
+            selectedOwnerId={selectedOwnerId}
+            selectedOwnerName={selectedOwnerName}
+            onOwnerChange={(ownerId, ownerName) => {
+              setSelectedOwnerId(ownerId);
+              setSelectedOwnerName(ownerName);
+            }}
+          />
+
+          <PaymentStatusFilter value={isPaidFilter} onChange={setIsPaidFilter} />
+
+            <Button
+              variant="outline"
+              size="sm"
+              aria-pressed={inProgressOnly}
+              onClick={() => setInProgressOnly((value) => !value)}
+              className={cn(
+                "h-8 border-border text-xs",
+                inProgressOnly ? "bg-secondary text-primary" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {t("toolbar.inProgress")}
+            </Button>
+
         </div>
 
-        {/* Right: actions */}
-        <div className="flex items-center gap-2 max-md:w-full max-md:flex-wrap">
-          {/* View toggle */}
+        <div className="ml-auto flex min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
           <div className="flex border border-border rounded-lg overflow-hidden">
             <button
               title="Kanban"
@@ -402,45 +495,6 @@ export default function Pipeline() {
               <List size={13} />
             </button>
           </div>
-
-          <Separator orientation="vertical" className="h-5 max-md:hidden" />
-
-          <div className="relative max-md:w-full">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
-            <Input
-              placeholder={t("toolbar.searchPlaceholder")}
-              className="h-8 pl-8 w-44 max-md:w-full text-xs bg-background border-border"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-
-          <RepFilter
-            selectedOwnerId={selectedOwnerId}
-            selectedOwnerName={selectedOwnerName}
-            onOwnerChange={(ownerId, ownerName) => {
-              setSelectedOwnerId(ownerId);
-              setSelectedOwnerName(ownerName);
-            }}
-          />
-
-          <PaymentStatusFilter value={isPaidFilter} onChange={setIsPaidFilter} />
-
-          <Button
-            variant="outline"
-            size="sm"
-            aria-pressed={showArchived}
-            onClick={() => setShowArchived((v) => !v)}
-            className={cn(
-              "h-8 gap-1 border-border text-xs",
-              showArchived
-                ? "bg-secondary text-primary"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <Archive size={12} className="shrink-0" />
-            {t("archive.showArchive")}
-          </Button>
 
           <DesktopOnly feature="deal-selection">
             <Button
@@ -480,28 +534,34 @@ export default function Pipeline() {
       </header>
 
       {/* Kanban area */}
-      <main className="flex-1 overflow-x-auto overflow-y-hidden p-5 bg-[#F8F8F7] dark:bg-background">
+      <main className="min-h-0 flex-1 overflow-hidden bg-[#F8F8F7] p-5 dark:bg-background">
         {viewMode === "kanban" ? (
-          <div className="min-w-230 h-full">
+          <div className="h-full">
             <KanbanBoard
+              key={pipelineId ?? "default"}
+              pipelineId={pipelineId}
               ownerId={selectedOwnerId}
               dateFrom={dateFrom}
               dateTo={dateTo}
               search={debouncedSearch}
               isPaid={isPaidFilter}
-              includeArchived={showArchived}
+              includeArchived={!inProgressOnly}
+              inProgressOnly={inProgressOnly}
               onAddDeal={handleAddDealInStage}
             />
           </div>
         ) : (
           <div className="h-full">
             <ListView
+              key={pipelineId ?? "default"}
+              pipelineId={pipelineId}
               ownerId={selectedOwnerId}
               dateFrom={dateFrom}
               dateTo={dateTo}
               search={debouncedSearch}
               isPaid={isPaidFilter}
-              includeArchived={showArchived}
+              includeArchived={!inProgressOnly}
+              inProgressOnly={inProgressOnly}
             />
           </div>
         )}
@@ -510,6 +570,8 @@ export default function Pipeline() {
       <DealBulkActionBar />
 
       <CreateDealSheet
+        key={pipelineId ?? "default"}
+        pipelineId={pipelineId}
         open={createOpen}
         onOpenChange={setCreateOpen}
         defaultStageId={createDefaultStageId}

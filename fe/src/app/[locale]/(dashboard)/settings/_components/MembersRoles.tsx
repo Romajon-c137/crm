@@ -8,6 +8,7 @@ import {
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 
+import { EmployeeAvatarImage } from "@/components/employee-avatar-image";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button }                  from "@/components/ui/button";
 import { Input }                   from "@/components/ui/input";
@@ -426,6 +427,7 @@ export function MembersRoles() {
                     <td className="px-5 py-3">
                       <div className="flex items-center gap-3">
                         <Avatar className="size-8 shrink-0">
+                          <EmployeeAvatarImage userId={m.id} />
                           <AvatarFallback
                             style={{ background: m.bg, color: m.color, fontSize: 10, fontWeight: 700 }}
                             className="border-0"

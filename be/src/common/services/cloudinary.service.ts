@@ -7,14 +7,7 @@ import { rootLogger } from '../logger/root-logger'
 
 const log = rootLogger.child({ context: 'CloudinaryService' })
 
-// Accepted avatar upload types and the hard size cap. The cap is enforced here
-// (and mirrored by a multer `limits` guard on the route) so an oversized body
-// is rejected as a localizable 4xx rather than after it hits Cloudinary.
-export const AVATAR_MAX_BYTES = 2 * 1024 * 1024
-export const AVATAR_ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp'] as const
-
-// Workspace logo: same accepted types and cap as avatars. Unlike the avatar it
-// is NOT face-cropped to a square — a logo keeps its aspect ratio.
+// Workspace logos preserve their aspect ratio.
 export const LOGO_MAX_BYTES = 2 * 1024 * 1024
 export const LOGO_ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp'] as const
 
@@ -77,34 +70,6 @@ export class CloudinaryService {
     } catch (error) {
       log.warn({ event: `${event}_failed`, ...meta, err: (error as Error).message })
     }
-  }
-
-  /**
-   * Uploads (overwriting any previous one) the given buffer as the avatar for
-   * `userId` and returns its CDN URL. The stored asset is normalised to a
-   * 256×256 face-cropped webp; `invalidate` busts the CDN cache so the new
-   * image shows immediately at the same public_id.
-   */
-  async uploadAvatar(buffer: Buffer, userId: string): Promise<string> {
-    this.assertConfigured()
-
-    const result = await this.uploadBuffer(buffer, {
-      folder: 'avatars',
-      public_id: `user_${userId}`,
-      overwrite: true,
-      invalidate: true,
-      resource_type: 'image',
-      format: 'webp',
-      transformation: [{ width: 256, height: 256, crop: 'fill', gravity: 'face' }],
-    })
-
-    log.info({ event: 'cloudinary.avatar_uploaded', userId, bytes: buffer.length })
-    return result.secure_url
-  }
-
-  /** Best-effort removal of a user's avatar asset. Never throws. */
-  async deleteAvatar(userId: string): Promise<void> {
-    await this.destroy(`avatars/user_${userId}`, 'cloudinary.avatar_deleted', { userId })
   }
 
   /**

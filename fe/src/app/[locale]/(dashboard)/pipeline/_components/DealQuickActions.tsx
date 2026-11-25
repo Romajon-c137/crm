@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAbility } from "@/hooks/useAbility";
 import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -38,11 +39,13 @@ type DealQuickActionsProps = {
 // Phone-only block (< md) at the top of the deal's info tab: call, WhatsApp,
 // stage and payment status in reach of a thumb.
 export function DealQuickActions({ deal, onTogglePaid, paidPending }: DealQuickActionsProps) {
+  const { can } = useAbility();
+  const canMove = can("move", "Deal", { ownerId: deal.ownerId });
   const t = useTranslations("pipeline");
   const tToasts = useTranslations("pipeline.toasts");
   const tCommon = useTranslations("common");
   const stageLabel = useStageLabel();
-  const { stages, getDealStage, isLoading: stagesLoading } = usePipelineStages();
+  const { stages, getDealStage, isLoading: stagesLoading } = usePipelineStages(undefined, deal.stageId ?? undefined);
   // Same stage move as EditDealSheet: PATCH /deals/:id/stage with { stageId }
   const updateDealStage = useUpdateDealStage();
   const queryClient = useQueryClient();
@@ -72,7 +75,7 @@ export function DealQuickActions({ deal, onTogglePaid, paidPending }: DealQuickA
     );
 
   const handleStageChange = (stageId: string) => {
-    if (stageId === dealStageId) return;
+    if (!canMove || stageId === dealStageId) return;
     const target = stages.find((s) => s.id === stageId);
     if (!target) return;
     if (isClosingStage(target.kind)) {
@@ -120,7 +123,7 @@ export function DealQuickActions({ deal, onTogglePaid, paidPending }: DealQuickA
         <Select
           value={shownStageId}
           onValueChange={handleStageChange}
-          disabled={stagesLoading || updateDealStage.isPending}
+          disabled={!canMove || stagesLoading || updateDealStage.isPending}
         >
           <SelectTrigger className="w-full data-[size=default]:h-11 text-base">
             <SelectValue placeholder={stagesLoading ? tCommon("loading") : undefined} />

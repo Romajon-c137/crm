@@ -72,7 +72,12 @@ describe('AuthService', () => {
     delete: jest.fn(),
     addToSet: jest.fn(),
     getSetMembers: jest.fn().mockResolvedValue([]),
+    storeRefreshSession: jest.fn(),
+    getRefreshSessionGeneration: jest.fn().mockResolvedValue(0),
+    deleteUserRefreshSessions: jest.fn().mockResolvedValue(0),
     removeFromSet: jest.fn(),
+    acquireLock: jest.fn().mockResolvedValue(true),
+    releaseLock: jest.fn(),
     getClient: jest.fn(),
   }
 
@@ -193,6 +198,7 @@ describe('AuthService', () => {
             .mockResolvedValue(Array.from({ length: 16 }, (_, i) => ({ id: `perm-${i}`, subject: 'Deal' }))),
         },
         rolePermission: { create: jest.fn() },
+        pipeline: { create: jest.fn().mockResolvedValue({ id: 'pipeline-1' }) },
         pipelineStage: { createMany: jest.fn() },
         user: { create: jest.fn().mockResolvedValue({ id: 'new-user-1' }) },
         account: { create: jest.fn() },
@@ -224,6 +230,26 @@ describe('AuthService', () => {
   })
 
   describe('refreshToken', () => {
+    it('uses the current database role when rotating an older session', async () => {
+      mockTokenService.verifyRefreshToken.mockResolvedValue({ userId: 'user-1' })
+      mockRedisService.get.mockResolvedValue({ userId: 'user-1', role: 'SALES_REP', tenantId: 'tenant-1' })
+      mockPrismaService.user.findUnique.mockResolvedValue({ role: { name: 'TV USER' } })
+      const generate = jest.spyOn(service, 'generateTokens').mockResolvedValue({
+        accessToken: 'new-access',
+        refreshToken: 'new-refresh',
+      })
+
+      await service.refreshToken('refresh-token', { cookie: jest.fn() } as never)
+
+      expect(generate).toHaveBeenCalledWith({
+        userId: 'user-1',
+        role: 'TV USER',
+        tenantId: 'tenant-1',
+        sessionGeneration: 0,
+      })
+      generate.mockRestore()
+    })
+
     it('refuses to mint tokens for a deactivated member even if the token is still in the store', async () => {
       mockTokenService.verifyRefreshToken.mockResolvedValue({ userId: 'user-1' })
       mockRedisService.get.mockResolvedValue({ userId: 'user-1', role: 'SALES_REP', tenantId: 'tenant-1' })
@@ -236,12 +262,34 @@ describe('AuthService', () => {
         HttpStatus.UNAUTHORIZED,
       )
       expect(mockPrismaService.user.findUnique).toHaveBeenCalledWith({
-        where: { id: 'user-1', deletedAt: null },
-        select: { id: true },
+        where: { id: 'user-1', tenantId: 'tenant-1', deletedAt: null },
+        select: { role: { select: { name: true } } },
       })
       // The presented token is consumed either way.
       expect(mockRedisService.delete).toHaveBeenCalledWith('auth:refresh:refresh-token')
       expect(mockRedisService.set).not.toHaveBeenCalled()
+    })
+
+    it('allows only one concurrent rotation of the same refresh token', async () => {
+      mockTokenService.verifyRefreshToken.mockResolvedValue({ userId: 'user-1' })
+      mockRedisService.get.mockResolvedValue({ userId: 'user-1', role: 'ADMIN', tenantId: 'tenant-1' })
+      mockRedisService.acquireLock.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+      mockPrismaService.user.findUnique.mockResolvedValue({ role: { name: 'ADMIN' } })
+      const generate = jest.spyOn(service, 'generateTokens').mockResolvedValue({
+        accessToken: 'new-access',
+        refreshToken: 'new-refresh',
+      })
+
+      const results = await Promise.allSettled([
+        service.refreshToken('refresh-token', { cookie: jest.fn() } as never),
+        service.refreshToken('refresh-token', { cookie: jest.fn() } as never),
+      ])
+
+      expect(results.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
+      expect(generate).toHaveBeenCalledTimes(1)
+      expect(mockRedisService.delete).toHaveBeenCalledTimes(1)
+      expect(mockRedisService.releaseLock).toHaveBeenCalledTimes(1)
+      generate.mockRestore()
     })
   })
 
@@ -424,7 +472,7 @@ describe('AuthService', () => {
       mockPrismaService.refreshToken.deleteMany.mockResolvedValue({ count: 2 })
       mockPrismaService.$transaction.mockImplementation((ops: Promise<unknown>[]) => Promise.all(ops))
       mockHashingService.hash.mockResolvedValue('hash-new')
-      mockRedisService.getSetMembers.mockResolvedValue(['rt-1', 'rt-2'])
+      mockRedisService.deleteUserRefreshSessions.mockResolvedValue(2)
     })
 
     afterEach(() => {
@@ -445,9 +493,7 @@ describe('AuthService', () => {
         data: { password: 'hash-new' },
       })
       expect(mockPrismaService.refreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } })
-      expect(mockRedisService.delete).toHaveBeenCalledWith('auth:refresh:rt-1')
-      expect(mockRedisService.delete).toHaveBeenCalledWith('auth:refresh:rt-2')
-      expect(mockRedisService.delete).toHaveBeenCalledWith('auth:refresh:user:u1')
+      expect(mockRedisService.deleteUserRefreshSessions).toHaveBeenCalledWith('u1')
       expect(redisStore.has(`auth:reset:${tokenHash}`)).toBe(false)
       expect(redisStore.has('auth:reset:user:u1')).toBe(false)
       // No SessionRevocationService denylist: the next login must work right away.
@@ -554,6 +600,7 @@ describe('AuthService', () => {
           findMany: jest.fn().mockResolvedValue([]),
         },
         rolePermission: { create: jest.fn() },
+        pipeline: { create: jest.fn().mockResolvedValue({ id: 'pipeline-1' }) },
         pipelineStage: { createMany: jest.fn() },
         user: { create: jest.fn() },
         account: { create: jest.fn() },

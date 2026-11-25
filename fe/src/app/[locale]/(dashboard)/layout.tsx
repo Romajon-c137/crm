@@ -11,7 +11,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       <ChatSocketProvider>
         <div className="min-h-svh">
           <SidebarProvider
-            style={{ "--sidebar-width": "200px" } as React.CSSProperties}
+            style={{ "--sidebar-width": "200px", "--sidebar-width-icon": "84px" } as React.CSSProperties}
           >
             <div className="print:hidden">
               <AppSidebar />

@@ -33,7 +33,11 @@ export class ActivityReportService {
 
     const { start, end } = parseDates(startDateStr, endDateStr)
 
-    const activities = await this.reportsRepo.findActivities(start, end, userFilter)
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    const activities = await this.reportsRepo.findActivities(start, end, {
+      ...userFilter,
+      ...(policy && { OR: [{ dealId: null }, { deal: policy.dealFilter }] }),
+    })
 
     const monthsList: { label: string; year: number; month: number }[] = []
     const temp = new Date(start)
@@ -47,7 +51,7 @@ export class ActivityReportService {
 
     // If cannot view others' Tasks, only get tasks belonging to deals owned by oneself
     const isSalesRep = ability.cannot('read', subject('Task', { deal: { ownerId: 'other' } } as any))
-    const tasks = await this.reportsRepo.findTasks(start, end, isSalesRep, user.userId)
+    const tasks = await this.reportsRepo.findTasks(start, end, isSalesRep, user.userId, policy?.dealFilter)
 
     const trend = monthsList.map((m) => {
       const monthActivities = activities.filter((a) => {

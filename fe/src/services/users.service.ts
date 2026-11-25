@@ -1,6 +1,9 @@
 import { axiosInstance } from "@/lib/api";
 import { GetUsersResSchema, UserOption } from "@/lib/validations/users.schema";
 
+export type PermissionScope = "NONE" | "OWN" | "ALL";
+export type PipelineScope = PermissionScope | "INHERIT" | "VIEW";
+
 export interface RolePermission {
   id: string;
   action: string;
@@ -13,6 +16,7 @@ export interface RoleDto {
   name: string;
   description: string | null;
   permissions: RolePermission[];
+  pipelineVisibility?: Record<string, Exclude<PipelineScope, "INHERIT"> | boolean>;
 }
 
 export interface PermissionDto {
@@ -23,6 +27,14 @@ export interface PermissionDto {
 }
 
 export const usersService = {
+  async updatePermissionScope(roleId: string, permissionId: string, scope: PermissionScope) {
+    await axiosInstance.patch(`users/roles/${roleId}/permission-scope`, { permissionId, scope });
+  },
+
+  async updatePipelineVisibility(roleId: string, target: "pipeline" | "stage", targetId: string, setting: { scope: PipelineScope } | { previewOnly: boolean }) {
+    await axiosInstance.patch(`users/roles/${roleId}/pipeline-visibility`, { target, targetId, ...setting });
+  },
+
   getAll: async (): Promise<UserOption[]> => {
     const res = await axiosInstance.get("users");
     const parsed = GetUsersResSchema.parse(res.data);

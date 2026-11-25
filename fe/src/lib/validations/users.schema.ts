@@ -6,8 +6,7 @@ export const UserOptionSchema = UserSchema.pick({
   id: true,
   email: true,
   name: true,
-  role: true,
-});
+}).extend({ role: z.string(), avatarUrl: z.string().nullish() });
 
 export const GetUsersResSchema = z.union([
   z.array(UserOptionSchema),

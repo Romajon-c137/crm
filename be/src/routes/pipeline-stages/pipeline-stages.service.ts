@@ -1,3 +1,4 @@
+import { CaslAbilityFactory } from 'src/common/casl/casl-ability.factory'
 import { Injectable } from '@nestjs/common'
 import { AppException, PipelineStageErrorCode } from 'src/common/errors'
 import { ROLE } from 'src/common/constants/role.constanst'
@@ -35,6 +36,7 @@ const toRes = (stage: StageRow): PipelineStageRes => ({
   probability: stage.probability,
   kind: stage.kind,
   legacyKey: stage.legacyKey,
+  ...(stage.hiddenWhenWorking !== undefined && { hiddenWhenWorking: stage.hiddenWhenWorking }),
 })
 
 const isOpen = (stage: StageRow) => stage.kind === PipelineStageKindConst.OPEN
@@ -72,9 +74,61 @@ export class PipelineStagesService {
     private readonly pipelineStagesRepo: PipelineStagesRepository,
     private readonly redisService: RedisService,
     private readonly auditLogsService: AuditLogsService,
+    private readonly abilities: CaslAbilityFactory,
   ) {}
 
-  async list(user: AuthUser) {
+  async listPipelines(user: AuthUser) {
+    const rows = await this.pipelineStagesRepo.listPipelines(user.tenantId)
+    const policy = await this.abilities.getPipelineVisibility(user)
+    return policy ? rows.filter(({ id }) => policy.pipelineVisible(id)) : rows
+  }
+
+  async createPipeline(user: AuthUser, name: string) {
+    try {
+      const pipeline = await this.pipelineStagesRepo.createPipeline(user.tenantId, name)
+      // Cache invalidation must not make a committed creation look unsuccessful.
+      await this.redisService.invalidateTenantCache(user.tenantId).catch((error: unknown) => {
+        log.error({ event: 'pipeline.cache_invalidation_failed', tenantId: user.tenantId, err: error })
+      })
+      return pipeline
+    } catch (error) {
+      if (error instanceof PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw AppException.conflict(PipelineStageErrorCode.PIPELINE_NAME_TAKEN, 'A pipeline with this name already exists')
+      }
+      throw error
+    }
+  }
+
+  async renamePipeline(user: AuthUser, pipelineId: string, name: string) {
+    try {
+      return await this.pipelineStagesRepo.renamePipeline(user.tenantId, pipelineId, name)
+    } catch (error) {
+      if (error instanceof PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') throw AppException.notFound(PipelineStageErrorCode.PIPELINE_NOT_FOUND, 'Pipeline not found')
+        if (error.code === 'P2002') {
+          throw AppException.conflict(PipelineStageErrorCode.PIPELINE_NAME_TAKEN, 'A pipeline with this name already exists')
+        }
+      }
+      throw error
+    }
+  }
+
+  async list(user: AuthUser, pipelineId?: string, stageId?: string, all = false) {
+    const policy = await this.abilities.getPipelineVisibility(user)
+    if (policy) {
+      const stages = all
+        ? await this.pipelineStagesRepo.findCatalog(user.tenantId)
+        : await this.pipelineStagesRepo.findAll(user.tenantId, undefined, pipelineId, stageId)
+      return stages.filter(({ id }) => policy.stageVisible(id)).map(toRes)
+    }
+    if (all) return (await this.pipelineStagesRepo.findCatalog(user.tenantId)).map(toRes)
+    if (pipelineId && user.role === ROLE.ADMIN) {
+      const stages = await this.pipelineStagesRepo.findAllWithDealCount(user.tenantId, pipelineId)
+      return stages.map((stage) => ({ ...toRes(stage), dealCount: stage._count.deals }))
+    }
+    if (pipelineId || stageId) {
+      return (await this.pipelineStagesRepo.findAll(user.tenantId, undefined, pipelineId, stageId)).map(toRes)
+    }
     if (user.role === ROLE.ADMIN) {
       const stages = await this.pipelineStagesRepo.findAllWithDealCount(user.tenantId)
       return stages.map((stage) => ({ ...toRes(stage), dealCount: stage._count.deals }))
@@ -83,9 +137,9 @@ export class PipelineStagesService {
     return stages.map(toRes)
   }
 
-  async create(user: AuthUser, body: CreatePipelineStageBodyType) {
+  async create(user: AuthUser, body: CreatePipelineStageBodyType, pipelineId?: string) {
     const { tenantId } = user
-    const created = await this.write(tenantId, async (tx, stages) => {
+    const created = await this.write(tenantId, pipelineId, async (tx, stages) => {
       const open = stages.filter(isOpen)
       if (open.length >= MAX_OPEN_STAGES) {
         throw AppException.badRequest(
@@ -95,7 +149,10 @@ export class PipelineStagesService {
       }
       this.assertNameAvailable(stages, body.name)
 
-      const stage = await this.pipelineStagesRepo.create(tx, { tenantId, ...body, order: open.length })
+      if (pipelineId && !stages.length) {
+        throw AppException.notFound(PipelineStageErrorCode.NOT_FOUND, 'Pipeline not found')
+      }
+      const stage = await this.pipelineStagesRepo.create(tx, { tenantId, ...body, order: open.length }, pipelineId)
       await this.normalizeOrder(tx, tenantId, [...open, stage], stages)
       return { ...stage, order: open.length }
     })
@@ -110,18 +167,22 @@ export class PipelineStagesService {
     return toRes(created)
   }
 
-  async update(user: AuthUser, id: string, body: UpdatePipelineStageBodyType) {
+  async update(user: AuthUser, id: string, body: UpdatePipelineStageBodyType, pipelineId?: string) {
     const { tenantId } = user
-    const { before, after } = await this.write(tenantId, async (tx, stages) => {
+    const { before, after } = await this.write(tenantId, pipelineId, async (tx, stages) => {
       const stage = stages.find((s) => s.id === id)
       if (!stage) {
         throw AppException.notFound(PipelineStageErrorCode.NOT_FOUND, 'Pipeline stage not found')
       }
-      if (!isOpen(stage) && (body.color !== undefined || body.probability !== undefined)) {
+      if (!isOpen(stage) && (body.color !== undefined || body.probability !== undefined || body.hiddenWhenWorking !== undefined)) {
         throw AppException.badRequest(
           PipelineStageErrorCode.SYSTEM_FIELD_IMMUTABLE,
           'Only the name of a WON/LOST stage can be changed',
         )
+      }
+      if (body.hiddenWhenWorking && !stage.hiddenWhenWorking &&
+          !stages.some((other) => other.id !== id && isOpen(other) && !other.hiddenWhenWorking)) {
+        throw AppException.badRequest(PipelineStageErrorCode.LIMIT_MIN, 'The pipeline must retain a working stage')
       }
       if (body.name !== undefined) this.assertNameAvailable(stages, body.name, id)
 
@@ -131,16 +192,16 @@ export class PipelineStagesService {
 
     await this.redisService.invalidateTenantCache(tenantId)
     const changes: AuditLogChanges = {}
-    for (const key of ['name', 'color', 'probability'] as const) {
-      if (before[key] !== after[key]) changes[key] = { old: before[key], new: after[key] }
+    for (const key of ['name', 'color', 'probability', 'hiddenWhenWorking'] as const) {
+      if (before[key] !== after[key]) changes[key] = { old: before[key] ?? null, new: after[key] ?? null }
     }
     if (Object.keys(changes).length > 0) await this.logSafely(user, 'UPDATE', after, changes)
     return toRes(after)
   }
 
-  async reorder(user: AuthUser, body: ReorderPipelineStagesBodyType) {
+  async reorder(user: AuthUser, body: ReorderPipelineStagesBodyType, pipelineId?: string) {
     const { tenantId } = user
-    const { before, after } = await this.write(tenantId, async (tx, stages) => {
+    const { before, after } = await this.write(tenantId, pipelineId, async (tx, stages) => {
       const open = stages.filter(isOpen)
       const openById = new Map(open.map((s) => [s.id, s]))
       const ids = body.stageIds
@@ -162,7 +223,7 @@ export class PipelineStagesService {
     await this.logSafely(
       user,
       'UPDATE',
-      { id: tenantId, name: null },
+      { id: pipelineId ?? tenantId, name: null },
       {
         order: { old: before.map((s) => s.name), new: after.filter(isOpen).map((s) => s.name) },
         stageIds: { old: before.map((s) => s.id), new: after.filter(isOpen).map((s) => s.id) },
@@ -171,9 +232,9 @@ export class PipelineStagesService {
     return after.map(toRes)
   }
 
-  async remove(user: AuthUser, id: string, query: DeletePipelineStageQueryType) {
+  async remove(user: AuthUser, id: string, query: DeletePipelineStageQueryType, pipelineId?: string) {
     const { tenantId } = user
-    await this.write(tenantId, async (tx, stages) => {
+    await this.write(tenantId, pipelineId, async (tx, stages) => {
       const stage = stages.find((s) => s.id === id)
       if (!stage) {
         throw AppException.notFound(PipelineStageErrorCode.NOT_FOUND, 'Pipeline stage not found')
@@ -185,7 +246,7 @@ export class PipelineStagesService {
         )
       }
       const open = stages.filter(isOpen)
-      if (open.length <= MIN_OPEN_STAGES) {
+      if (open.length <= MIN_OPEN_STAGES || (!stage.hiddenWhenWorking && !open.some((other) => other.id !== id && !other.hiddenWhenWorking))) {
         throw AppException.badRequest(
           PipelineStageErrorCode.LIMIT_MIN,
           `A pipeline needs at least ${MIN_OPEN_STAGES} open stage`,
@@ -253,11 +314,11 @@ export class PipelineStagesService {
   // Runs `fn` in a transaction holding the tenant pipeline lock, with the
   // tenant's stages read after the lock was taken, and maps DB constraint
   // violations to business errors.
-  private async write<T>(tenantId: string, fn: (tx: Db, stages: StageRow[]) => Promise<T>): Promise<T> {
+  private async write<T>(tenantId: string, pipelineId: string | undefined, fn: (tx: Db, stages: StageRow[]) => Promise<T>): Promise<T> {
     try {
       return await this.pipelineStagesRepo.runInTransaction(async (tx) => {
         await this.pipelineStagesRepo.lockTenant(tx, tenantId)
-        const stages = await this.pipelineStagesRepo.findAll(tenantId, tx)
+        const stages = await this.pipelineStagesRepo.findAll(tenantId, tx, pipelineId)
         return fn(tx, stages)
       })
     } catch (error) {

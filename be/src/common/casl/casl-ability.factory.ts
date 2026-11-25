@@ -1,6 +1,7 @@
 import { AbilityBuilder, createMongoAbility, MongoAbility } from '@casl/ability'
 import { Injectable } from '@nestjs/common'
 import { PrismaService } from '../services/prisma.service'
+import { pipelineVisibility } from './pipeline-visibility'
 import { RedisService } from '../services/redis.service'
 
 export type Action = 'manage' | 'create' | 'read' | 'update' | 'delete'
@@ -75,6 +76,28 @@ export class CaslAbilityFactory {
         )
       },
     })
+  }
+
+  async getPipelineVisibility(user: { userId: string; role: string; tenantId: string }, ability?: MongoAbility) {
+    if (user.role === 'ADMIN') return null
+    const role = await this.prisma.role.findUnique({
+      where: { tenantId_name: { tenantId: user.tenantId, name: user.role } },
+      select: {
+        pipelineVisibility: true,
+        tenant: { select: { pipelines: { where: { assignMasterOnClaim: true }, select: { id: true }, take: 1 } } },
+      },
+    })
+    const stored = role?.pipelineVisibility
+    const rules = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
+    const masterEnabled = (role?.tenant.pipelines.length ?? 0) > 0
+    if (!masterEnabled && !Object.keys(rules).length) return null
+
+    const stages = await this.prisma.pipelineStage.findMany({
+      where: { tenantId: user.tenantId },
+      select: { id: true, pipelineId: true, kind: true, legacyKey: true },
+      orderBy: [{ order: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    })
+    return pipelineVisibility(rules, stages, ability ?? await this.createForUser(user), user.userId, masterEnabled)
   }
 
   // Invalidate cache when Admin changes permissions of a Role

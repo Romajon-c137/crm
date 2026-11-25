@@ -1,5 +1,7 @@
 "use client";
 
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { Languages } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Building2, Users, Mail, User, Lock, CreditCard, FileText, Bell, Puzzle, BarChart2, Workflow,
@@ -17,13 +19,13 @@ import { MembersRoles }  from "./_components/MembersRoles";
 import { InvitationsList } from "./_components/InvitationsList";
 import { ProfileSettings } from "./_components/ProfileSettings";
 import { PasswordSettings } from "./_components/PasswordSettings";
-import { PipelineStagesSettings } from "./_components/PipelineStagesSettings";
+import { PipelinesSettings } from "./_components/PipelinesSettings";
 import { AiIntegrationSettings } from "./_components/AiIntegrationSettings";
 
 // ── Nav structure ─────────────────────────────────────────────────────────────
 export type SettingsTab =
-  | "workspace-info" | "members" | "invitations" | "pipeline-stages"
-  | "profile" | "password"
+  | "workspace-info" | "members" | "invitations" | "pipeline-stages" | "pipelines"
+  | "profile" | "password" | "language"
   | "billing" | "invoices"
   | "notifications" | "integrations";
 
@@ -38,7 +40,7 @@ const NAV_GROUPS: {
       { id: "workspace-info", labelKey: "workspaceInfo", Icon: Building2 },
       { id: "members",        labelKey: "members",       Icon: Users      },
       { id: "invitations",    labelKey: "invitations",   Icon: Mail       },
-      { id: "pipeline-stages", labelKey: "pipelineStages", Icon: Workflow, adminOnly: true },
+      { id: "pipelines", labelKey: "pipelines", Icon: Workflow, adminOnly: true },
     ],
   },
   {
@@ -46,6 +48,7 @@ const NAV_GROUPS: {
     items: [
       { id: "profile",  labelKey: "profile",  Icon: User },
       { id: "password", labelKey: "password", Icon: Lock },
+      { id: "language", labelKey: "language", Icon: Languages },
     ],
   },
   {
@@ -92,13 +95,13 @@ export default function SettingsPage() {
   useEffect(() => {
     const requested = parseSettingsTabParam(
       window.location.search,
-      NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id)),
+      [...NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id)), "pipeline-stages"],
     );
     const isPhone = window.innerWidth < MOBILE_BREAKPOINT;
     if (requested || isPhone) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time post-mount read of the URL and the viewport width (SSR-safe hydration)
       setActiveTab((tab) => {
-        const next = requested ?? tab;
+        const next = requested === "pipeline-stages" ? "pipelines" : requested ?? tab;
         return isPhone && isDesktopOnlySettingsTab(next) ? "profile" : next;
       });
     }
@@ -151,7 +154,12 @@ export default function SettingsPage() {
                       return (
                         <button
                           key={id}
-                          onClick={() => setActiveTab(id)}
+                          onClick={() => {
+                            setActiveTab(id);
+                            const url = new URL(window.location.href);
+                            url.searchParams.set("tab", id);
+                            window.history.replaceState(null, "", url);
+                          }}
                           className={cn(
                             "flex items-center gap-2 w-full px-2.5 py-2 rounded-lg transition-colors text-left cursor-pointer",
                             isDesktopOnlySettingsTab(id) && "max-md:hidden",
@@ -185,10 +193,11 @@ export default function SettingsPage() {
             {activeTab === "members"        && <MembersRoles />}
             {activeTab === "invitations"    && <InvitationsList />}
             {activeTab === "profile"        && <ProfileSettings />}
+            {activeTab === "language" && <div className="grid max-w-sm gap-3"><h2 className="text-sm font-semibold">{activeLabel}</h2><LanguageSwitcher /></div>}
             {activeTab === "password"       && <PasswordSettings />}
-            {activeTab === "pipeline-stages" && isAdmin && <PipelineStagesSettings />}
+            {activeTab === "pipelines" && isAdmin && <PipelinesSettings />}
             {activeTab === "integrations"   && isAdmin && <AiIntegrationSettings />}
-            {!["workspace-info", "members", "invitations", "pipeline-stages", "profile", "password", "integrations"].includes(activeTab) && (
+            {!["workspace-info", "members", "invitations", "pipeline-stages", "pipelines", "profile", "password", "language", "integrations"].includes(activeTab) && (
               <ComingSoonContent label={activeLabel} />
             )}
           </div>

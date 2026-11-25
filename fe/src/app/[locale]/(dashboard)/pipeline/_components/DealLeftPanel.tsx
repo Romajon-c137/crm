@@ -16,6 +16,7 @@ import {
   UserCircle2,
 } from "lucide-react";
 import Link from "next/link";
+import { EmployeeAvatarImage } from "@/components/employee-avatar-image";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -59,9 +60,10 @@ type DealLeftPanelProps = {
 // ── Component ───────────────────────────────────────────────────────────────
 export function DealLeftPanel({ deal, onEdit, className }: DealLeftPanelProps) {
   const t = useTranslations("pipeline.leftPanel");
+  const tForm = useTranslations("pipeline.form");
   const tCommon = useTranslations("common");
   const stageLabel = useStageLabel();
-  const { stages, getDealStage } = usePipelineStages();
+  const { stages, getDealStage } = usePipelineStages(undefined, deal.stageId ?? undefined);
   const locale = useLocale();
   const [tasks, setTasks]         = useState<Task[]>(deal?.tasks || []);
   const [prevDealTasks, setPrevDealTasks] = useState(deal?.tasks);
@@ -310,6 +312,7 @@ export function DealLeftPanel({ deal, onEdit, className }: DealLeftPanelProps) {
             </p>
             <div className="flex items-center gap-1.5">
               <Avatar className="size-5 shrink-0">
+                <EmployeeAvatarImage userId={deal.owner.id} />
                 <AvatarFallback
                   className="border-0"
                 >
@@ -326,6 +329,23 @@ export function DealLeftPanel({ deal, onEdit, className }: DealLeftPanelProps) {
               </div>
             </div>
           </div>
+        </div>
+
+        {deal.masterEnabled && (
+          <div className="rounded-[10px] border border-border bg-muted/30 px-3 py-2.5">
+            <p className="mb-1 text-xs text-muted-foreground">{t("master")}</p>
+            <p className="truncate text-sm font-medium">{deal.master?.name ?? "—"}</p>
+          </div>
+        )}
+
+        <div className="rounded-lg border border-border px-3 py-2.5">
+          <p className="mb-1 text-xs text-muted-foreground">{tForm("customFields")}</p>
+          <dl className="flex items-center justify-between gap-2 text-sm">
+            <dt>{tForm("deadline")}</dt>
+            <dd>{deal.deadline
+              ? <time dateTime={deal.deadline}>{deal.deadline.split("-").reverse().join(".")}</time>
+              : "—"}</dd>
+          </dl>
         </div>
 
         {/* Pipeline stage progress */}

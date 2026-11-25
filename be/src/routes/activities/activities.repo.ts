@@ -44,9 +44,16 @@ export class ActivitiesRepository {
   }
 
   // Get activities by contact, ordered by date desc
-  findAllByContact(contactId: string): Promise<ActivityWithRelations[]> {
+  findAllByContact(
+    contactId: string,
+    filters?: { userId?: string; visibility?: Prisma.DealWhereInput },
+  ): Promise<ActivityWithRelations[]> {
     return this.prisma.activity.findMany({
-      where: { contactId },
+      where: {
+        contactId,
+        ...(filters?.userId && { userId: filters.userId }),
+        ...(filters?.visibility && { AND: [{ OR: [{ dealId: null }, { deal: filters.visibility }] }] }),
+      },
       orderBy: { date: 'desc' },
       include: {
         user: { select: { id: true, name: true } },
@@ -57,9 +64,9 @@ export class ActivitiesRepository {
   }
 
   // Get activities by deal, ordered by date desc with id desc as tiebreaker
-  findAllByDeal(dealId: string): Promise<ActivityWithRelations[]> {
+  findAllByDeal(dealId: string, filters?: { userId?: string }): Promise<ActivityWithRelations[]> {
     return this.prisma.activity.findMany({
-      where: { dealId },
+      where: { dealId, ...(filters?.userId && { userId: filters.userId }) },
       orderBy: [{ date: 'desc' }, { id: 'desc' }],
       include: {
         user: { select: { id: true, name: true } },
@@ -72,10 +79,11 @@ export class ActivitiesRepository {
   // Get all activities for tenant with pagination and filters
   async findAll(
     query: GetActivitiesQueryType,
-    filters?: { userId?: string },
+    filters?: { userId?: string; visibility?: Prisma.DealWhereInput },
   ): Promise<{ data: ActivityWithRelations[]; total: number }> {
     const where = {
       ...(filters?.userId && { userId: filters.userId }),
+      ...(filters?.visibility && { AND: [{ OR: [{ dealId: null }, { deal: filters.visibility }] }] }),
       ...(query.type && { type: query.type }),
       ...(query.contactId && { contactId: query.contactId }),
       ...(query.dealId && { dealId: query.dealId }),

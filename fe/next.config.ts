@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
   /* config options here */
   // reactStrictMode: false,
   reactCompiler: true,
+  output: "standalone",
   async headers() {
     return [
       {

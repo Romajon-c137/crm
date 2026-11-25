@@ -25,9 +25,25 @@ export const DEFAULT_PIPELINE_STAGES: readonly DefaultPipelineStage[] = [
 
 // tenantId is always passed explicitly: tenant provisioning runs outside an
 // authenticated request, so the Prisma tenant extension has no tenantId in CLS.
-export function createDefaultStages(tx: PipelineStageClient, tenantId: string) {
+// Matches the identifier assigned to existing tenants by the pipeline backfill.
+export const defaultPipelineId = (tenantId: string) => `default-${tenantId}`
+
+export async function createDefaultStages(
+  tx: PipelineStageClient & Pick<Prisma.TransactionClient, 'pipeline'>,
+  tenantId: string,
+) {
+  const pipeline = await tx.pipeline.create({ data: { id: defaultPipelineId(tenantId), tenantId, name: 'Основная', isDefault: true } })
+  return createPipelineStages(tx, tenantId, pipeline.id, true)
+}
+
+export function createPipelineStages(tx: PipelineStageClient, tenantId: string, pipelineId: string, isDefault: boolean) {
   return tx.pipelineStage.createMany({
-    data: DEFAULT_PIPELINE_STAGES.map((stage) => ({ ...stage, tenantId })),
+    data: DEFAULT_PIPELINE_STAGES.map((stage) => ({
+      ...stage,
+      tenantId,
+      pipelineId,
+      legacyKey: isDefault ? stage.legacyKey : null,
+    })),
   })
 }
 
@@ -66,7 +82,7 @@ export function legacyDealStageFor(stage: { kind: string; legacyKey?: string | n
 // data-integrity bug, same as in resolveStageIdByLegacyKey.
 export async function findFirstOpenStage(client: PipelineStageClient, tenantId: string) {
   const stage = await client.pipelineStage.findFirst({
-    where: { tenantId, kind: 'OPEN' },
+    where: { tenantId, kind: 'OPEN', pipelineId: defaultPipelineId(tenantId) },
     orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
     select: { id: true, kind: true, legacyKey: true },
   })

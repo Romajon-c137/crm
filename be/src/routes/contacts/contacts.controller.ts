@@ -31,12 +31,12 @@ export class ContactsController {
 
   @Post('bulk')
   bulkImport(@CurrentUser() user: AccessTokenPayload, @Body() body: BulkImportContactsBodyDto) {
-    return this.contactService.bulkImport(user.tenantId, user.userId, body)
+    return this.contactService.bulkImport(user.tenantId, user, body)
   }
 
   @Post('import/map-columns')
   mapColumns(@CurrentUser() user: AccessTokenPayload, @Body() body: { headers: string[] }) {
-    return this.contactService.aiMapColumns(user.tenantId, body.headers)
+    return this.contactService.aiMapColumns(user.tenantId, user, body.headers)
   }
 
   @Get(':id')
@@ -50,7 +50,7 @@ export class ContactsController {
   @ApiOkResponse({ type: CreateContactResDto })
   @ZodSerializerDto(CreateContactResDto)
   createContact(@CurrentUser() user: AccessTokenPayload, @Body() body: CreateContactBodyDto) {
-    return this.contactService.createContact(user.tenantId, user.userId, body)
+    return this.contactService.createContact(user.tenantId, user, body)
   }
 
   @Patch(':id')

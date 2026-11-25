@@ -1,10 +1,9 @@
 import { z } from "zod";
+import { PASSWORD_COMPLEXITY_REGEX } from "./auth.schema";
 
 // Validation messages are stored as i18n keys (namespace
 // `settings.account.validation`); the component resolves them with
 // `t(errors.<field>.message)` — same pattern as the auth forms.
-
-export const PASSWORD_COMPLEXITY_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])/;
 
 export const ProfileFormSchema = z.object({
   name: z.string().trim().min(2, "nameMin").max(80, "nameMax"),

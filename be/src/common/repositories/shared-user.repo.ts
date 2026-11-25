@@ -138,34 +138,41 @@ export class SharedUserRepository {
     })
   }
 
-  async createUserAndAcceptInvitation(payload: {
-    email: string
-    name: string
-    hashedPassword: string
-    roleId: string
-    tenantId: string
-    invitationId: string
-  }) {
+  async createUserAndAcceptInvitation(payload: { token: string; name: string; hashedPassword: string }) {
     return this.prismaService.$transaction(async (tx) => {
+      const invitations = await tx.$queryRaw<
+        Array<{ id: string; email: string; roleId: string; tenantId: string; roleName: string }>
+      >`
+        SELECT i.id, i.email, i."roleId", i."tenantId", r.name AS "roleName"
+        FROM "Invitation" AS i
+        JOIN "Role" AS r ON r.id = i."roleId" AND r."tenantId" = i."tenantId"
+        WHERE i.token = ${payload.token}
+          AND i.status = 'PENDING'::"InvitationStatus"
+          AND i."expiresAt" > CURRENT_TIMESTAMP
+        FOR UPDATE OF i
+      `
+      const invitation = invitations[0]
+      if (!invitation) return null
+
       const user = await tx.user.create({
         data: {
-          email: payload.email,
+          email: invitation.email,
           name: payload.name,
           password: payload.hashedPassword,
-          roleId: payload.roleId,
-          tenantId: payload.tenantId,
+          roleId: invitation.roleId,
+          tenantId: invitation.tenantId,
         },
-        include: { role: true },
       })
 
       await tx.invitation.update({
-        where: { id: payload.invitationId },
+        where: { id: invitation.id },
         data: { status: 'ACCEPTED' },
       })
 
       return {
         ...user,
-        role: user.role.name, // Map to role name string
+        role: invitation.roleName,
+        invitationId: invitation.id,
       }
     })
   }

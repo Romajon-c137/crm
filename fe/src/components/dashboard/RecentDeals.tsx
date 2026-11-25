@@ -20,12 +20,13 @@ import {
   TableRow,
   TableCell,
 } from "@/components/ui/table";
+import { EmployeeAvatarImage } from "@/components/employee-avatar-image";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { getInitials, getAvatarColors } from "@/lib/helper";
 import { getFunnelBadgeColors } from "@/lib/pipelineColors";
 import { useShortValue } from "@/lib/format";
-import { usePipelineStages, useStageLabel } from "@/hooks/usePipelineStages";
+import { usePipelineStageCatalog, useStageLabel } from "@/hooks/usePipelineStages";
 
 interface Deal {
   id: string;
@@ -51,7 +52,7 @@ export function RecentDeals({ deals = [], isLoading = false }: RecentDealsProps)
   const t = useTranslations("dashboard.recentDeals");
   const tCommon = useTranslations("common");
   const tStages = useTranslations("dealStages");
-  const { getStage } = usePipelineStages();
+  const { getStage } = usePipelineStageCatalog();
   const stageLabel = useStageLabel();
   const format = useFormatter();
   const shortValue = useShortValue();
@@ -195,6 +196,7 @@ export function RecentDeals({ deals = [], isLoading = false }: RecentDealsProps)
                   {/* Owner */}
                   <TableCell className="px-2 py-3">
                     <Avatar className="size-6">
+                      <EmployeeAvatarImage userId={deal.owner.id} />
                       <AvatarFallback
                         className="border-0"
                         style={{

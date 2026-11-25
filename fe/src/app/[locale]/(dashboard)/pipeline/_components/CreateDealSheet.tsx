@@ -1,603 +1,236 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { ChevronDown, Plus } from "lucide-react";
 import { useDebounceValue } from "usehooks-ts";
-
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import ContactDialog from "@/app/[locale]/(dashboard)/contacts/_components/ContactDialog";
-import { useGetContacts } from "@/hooks/useContacts";
+import { Label } from "@/components/ui/label";
+import { useCreateContact, useGetContacts } from "@/hooks/useContacts";
 import { useCreateDeal } from "@/hooks/useDeals";
-import { usePipelineStages, useStageLabel } from "@/hooks/usePipelineStages";
+import { usePipelineStages } from "@/hooks/usePipelineStages";
 import { useGetUsers } from "@/hooks/useUsers";
-import { Contact } from "@/lib/validations/contacts.scheme";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Calendar } from "@/components/ui/calendar";
-import { format } from "date-fns";
-import { fromDateOnly, toDateOnly } from "@/lib/dateOnly";
-import { Calendar as CalendarIcon, ChevronDown, ChevronUp } from "lucide-react";
+import { useAbility } from "@/hooks/useAbility";
+import type { Contact } from "@/lib/validations/contacts.scheme";
 import { cn } from "@/lib/utils";
-
-const buildCreateDealSchema = (tv: (key: string) => string) =>
-  z.object({
-    title: z
-      .string()
-      .min(1, tv("nameRequired"))
-      .max(200, tv("nameMax")),
-    contactId: z.string().min(1, tv("contactRequired")),
-    ownerId: z.string().min(1, tv("ownerRequired")),
-    // PipelineStage id; empty lets the backend pick the first open stage
-    stageId: z.string(),
-    value: z.number().nonnegative(tv("valueNonNegative")),
-    closeDate: z.string().optional(),
-    note: z.string().optional(),
-  });
-
-type CreateDealFormValues = z.infer<ReturnType<typeof buildCreateDealSchema>>;
 
 interface CreateDealSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultStageId?: string;
-  // Contact to preselect (e.g. when opened from the contact card).
+  pipelineId?: string;
   defaultContact?: Contact;
 }
+
+const defaultValues = { title: "", ownerId: "", contactId: "" };
 
 export function CreateDealSheet({
   open,
   onOpenChange,
   defaultStageId,
+  pipelineId,
   defaultContact,
 }: CreateDealSheetProps) {
   const t = useTranslations("pipeline.form");
   const tv = useTranslations("pipeline.form.validation");
-  const tCommon = useTranslations("common");
-  const tContact = useTranslations("contacts.form");
-  const createDealFormSchema = useMemo(() => buildCreateDealSchema(tv), [tv]);
+  const common = useTranslations("common");
+  const contactText = useTranslations("contacts.form");
+  const { can } = useAbility();
+  const contactNameId = useId();
+  const phoneId = useId();
   const createDeal = useCreateDeal();
-  const [contactSearch, setContactSearch] = useState("");
-  const [debouncedContactSearch] = useDebounceValue(contactSearch, 300);
-  const contactsQuery = useGetContacts({
-    limit: 100,
-    search: debouncedContactSearch,
+  const createContact = useCreateContact();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [addingContact, setAddingContact] = useState(false);
+  const [search, setSearch] = useState("");
+  const [contactName, setContactName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [chosenContact, setChosenContact] = useState<Contact>();
+  const [debouncedSearch] = useDebounceValue(search, 250);
+  const contacts = useGetContacts({ limit: 100, search: debouncedSearch });
+  const users = useGetUsers();
+  const { stages } = usePipelineStages(pipelineId);
+  const stageId = defaultStageId ?? stages.find((stage) => stage.kind === "OPEN" && !stage.hiddenWhenWorking)?.id;
+  const pending = createDeal.isPending || createContact.isPending;
+
+  const form = useForm({
+    resolver: zodResolver(z.object({
+      title: z.string().trim().min(1, tv("nameRequired")).max(200, tv("nameMax")),
+      ownerId: z.string().min(1, tv("ownerRequired")),
+      contactId: z.string().min(1, tv("contactRequired")),
+    })),
+    defaultValues,
   });
-  const usersQuery = useGetUsers();
-  const { stages, isLoading: stagesLoading } = usePipelineStages();
-  const stageLabel = useStageLabel();
-  const initialStageId =
-    defaultStageId ?? stages.find((stage) => stage.kind === "OPEN")?.id ?? "";
-  const [contactDialogOpen, setContactDialogOpen] = useState(false);
-  const [contactPopoverOpen, setContactPopoverOpen] = useState(false);
-  const [isContactRequisitesOpen, setIsContactRequisitesOpen] = useState(false);
-  const [createdContacts, setCreatedContacts] = useState<Contact[]>([]);
-
-  const fetchedContacts = useMemo(
-    () => contactsQuery.data?.pages.flatMap((page) => page.data) ?? [],
-    [contactsQuery.data],
-  );
-  const contacts = useMemo(() => {
-    const contactMap = new Map<string, Contact>();
-
-    for (const contact of fetchedContacts) {
-      contactMap.set(contact.id, contact);
-    }
-
-    for (const contact of createdContacts) {
-      contactMap.set(contact.id, contact);
-    }
-
-    // Keep the preselected contact selectable/visible even when it is not in the
-    // fetched page (the list is capped at 100 and filtered by search).
-    if (defaultContact && !contactMap.has(defaultContact.id)) {
-      contactMap.set(defaultContact.id, defaultContact);
-    }
-
-    return Array.from(contactMap.values());
-  }, [createdContacts, defaultContact, fetchedContacts]);
-  const users = usersQuery.data ?? [];
-
-  const form = useForm<CreateDealFormValues>({
-    resolver: zodResolver(createDealFormSchema),
-    defaultValues: {
-      title: "",
-      contactId: "",
-      ownerId: "",
-      stageId: "",
-      value: 0,
-      closeDate: "",
-      note: "",
-    },
-  });
-
-  useEffect(() => {
-    if (!open) {
-      form.reset({
-        title: "",
-        contactId: "",
-        ownerId: "",
-        stageId: "",
-        value: 0,
-        closeDate: "",
-        note: "",
-      });
-    }
-  }, [form, open]);
-
-  // Preselect the contact on every open; the reset above clears it on close.
+  const { reset } = form;
   const defaultContactId = defaultContact?.id;
   useEffect(() => {
-    if (open && defaultContactId) {
-      form.setValue("contactId", defaultContactId, {
-        shouldDirty: true,
-        shouldValidate: true,
-      });
+    reset({ ...defaultValues, contactId: open ? defaultContactId ?? "" : "" });
+  }, [defaultContactId, open, reset]);
+
+  function closePicker() {
+    setPickerOpen(false);
+    setAddingContact(false);
+    setSearch("");
+    setContactName("");
+    setPhone("");
+  }
+
+  function changeOpen(next: boolean) {
+    if (!next) {
+      closePicker();
+      setChosenContact(undefined);
     }
-  }, [form, open, defaultContactId]);
+    onOpenChange(next);
+  }
 
-  // Preselect the column's stage (or the first open stage) once stages load.
-  useEffect(() => {
-    if (open && initialStageId && !form.getValues("stageId")) {
-      form.setValue("stageId", initialStageId);
-    }
-  }, [form, open, initialStageId]);
+  function selectContact(contact: Contact) {
+    setChosenContact(contact);
+    form.setValue("contactId", contact.id, { shouldDirty: true, shouldValidate: true });
+    closePicker();
+  }
 
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) {
-      setCreatedContacts([]);
-      setContactDialogOpen(false);
-    }
+  function saveContact() {
+    if (contactName.trim().length < 2 || pending) return;
+    createContact.mutate({ name: contactName.trim(), phone: phone.trim() || undefined }, { onSuccess: selectContact });
+  }
 
-    onOpenChange(nextOpen);
-  };
-
-  const handleContactCreated = (contact: Contact) => {
-    setCreatedContacts((current) => {
-      const withoutDuplicate = current.filter((item) => item.id !== contact.id);
-      return [contact, ...withoutDuplicate];
-    });
-    form.setValue("contactId", contact.id, {
-      shouldDirty: true,
-      shouldValidate: true,
-    });
-  };
-
-  const onSubmit = async (values: CreateDealFormValues) => {
-    await createDeal.mutateAsync({
-      title: values.title,
-      contactId: values.contactId,
-      ownerId: values.ownerId,
-      value: values.value,
-      closeDate: values.closeDate ? new Date(values.closeDate) : new Date(),
-      note: values.note?.trim() ? values.note.trim() : undefined,
-      stageId: values.stageId || undefined,
-    });
-
-    handleOpenChange(false);
-  };
-
-  const isPending = createDeal.isPending;
-  const contactsLoading = contactsQuery.isLoading;
-  const usersLoading = usersQuery.isLoading;
+  function submit(values: typeof defaultValues) {
+    if ((pipelineId && !stageId) || pending || pickerOpen) return;
+    createDeal.mutate(
+      { ...values, value: 0, closeDate: new Date(), stageId },
+      { onSuccess: () => changeOpen(false) },
+    );
+  }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-[480px] overflow-y-auto p-5 bg-white dark:bg-card border dark:border-border">
-        <DialogHeader className="pb-4 border-b dark:border-border mb-4">
-          <DialogTitle className="text-foreground" style={{ fontSize: 15, fontWeight: 600 }}>
-            {t("createTitle")}
-          </DialogTitle>
+    <Dialog open={open} onOpenChange={(next) => { if (!pending) changeOpen(next); }}>
+      <DialogContent className="gap-3 sm:max-w-[400px]" aria-describedby={undefined}>
+        <DialogHeader className="pr-8">
+          <DialogTitle>{t("createTitle")}</DialogTitle>
         </DialogHeader>
-
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            <FormField
-              control={form.control}
-              name="title"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel style={{ fontSize: 12 }}>
-                    {t("nameLabel")} <span className="text-destructive">*</span>
-                  </FormLabel>
+          <form className="grid gap-3" onSubmit={form.handleSubmit(submit)}>
+            <FormField control={form.control} name="title" render={({ field }) => (
+              <FormItem className="gap-1">
+                <FormLabel>{t("nameLabel")}</FormLabel>
+                <FormControl><Input {...field} maxLength={200} disabled={pending} /></FormControl>
+                <FormMessage />
+              </FormItem>
+            )} />
+            <FormField control={form.control} name="ownerId" render={({ field }) => (
+              <FormItem className="gap-1">
+                <FormLabel>{t("ownerLabel")}</FormLabel>
+                <Select value={field.value} onValueChange={field.onChange} disabled={pending || users.isLoading}>
                   <FormControl>
-                    <Input
-                      placeholder={t("namePlaceholder")}
-                      {...field}
-                      style={{ fontSize: 13 }}
-                      className="bg-[#F8F8F7] dark:bg-card border-[#E8E7E2] dark:border-border text-foreground"
-                    />
+                    <SelectTrigger className="w-full bg-white font-normal data-[size=default]:h-10">
+                      <SelectValue placeholder={users.isLoading ? common("loading") : t("selectRep")} />
+                    </SelectTrigger>
                   </FormControl>
-                  <FormMessage style={{ fontSize: 11 }} />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="contactId"
-              render={({ field }) => {
-                const selectedContact = contacts.find(
-                  (contact) => contact.id === field.value,
-                );
-                return (
-                  <FormItem>
-                    <FormLabel style={{ fontSize: 12 }}>
-                      {t("contactLabel")} <span className="text-destructive">*</span>
-                    </FormLabel>
-                    <Popover
-                      open={contactPopoverOpen}
-                      onOpenChange={(nextOpen) => {
-                        setContactPopoverOpen(nextOpen);
-                        if (!nextOpen) {
-                          setContactSearch("");
-                        }
-                      }}
-                    >
-                      <PopoverTrigger asChild>
-                        <FormControl>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled={contactsLoading || isPending}
-                            style={{ fontSize: 13 }}
-                            className="w-full h-8 justify-between font-normal bg-[#F8F8F7] dark:bg-card border-[#E8E7E2] dark:border-border text-foreground hover:bg-gray-100 dark:hover:bg-muted"
-                          >
-                            <span
-                              className={cn(
-                                "truncate text-left",
-                                !selectedContact && "text-muted-foreground",
-                              )}
-                            >
-                              {selectedContact
-                                ? `${selectedContact.name}${
-                                    selectedContact.company
-                                      ? ` - ${selectedContact.company}`
-                                      : ""
-                                  }`
-                                : contactsLoading
-                                  ? tCommon("loading")
-                                  : t("selectContact")}
-                            </span>
-                          </Button>
-                        </FormControl>
-                      </PopoverTrigger>
-                      <PopoverContent
-                        matchTriggerWidth
-                        className="p-2 bg-background border-border"
-                        align="start"
-                      >
-                        <Input
-                          autoFocus
-                          value={contactSearch}
-                          onChange={(event) => setContactSearch(event.target.value)}
-                          placeholder={t("selectContact")}
-                          style={{ fontSize: 13 }}
-                          className="mb-2 bg-[#F8F8F7] dark:bg-card border-[#E8E7E2] dark:border-border text-foreground"
-                        />
-                        <div
-                          className="max-h-[250px] overflow-y-auto"
-                          onWheel={(event) => event.stopPropagation()}
-                          onTouchMove={(event) => event.stopPropagation()}
-                        >
-                          {contacts.length === 0 ? (
-                            <p
-                              className="text-muted-foreground px-2 py-1.5"
-                              style={{ fontSize: 13 }}
-                            >
-                              {t("contactsNotFound")}
-                            </p>
-                          ) : (
-                            contacts.map((contact) => (
-                              <button
-                                key={contact.id}
-                                type="button"
-                                onClick={() => {
-                                  field.onChange(contact.id);
-                                  setContactPopoverOpen(false);
-                                }}
-                                style={{ fontSize: 13 }}
-                                className="w-full text-left rounded-sm px-2 py-1.5 hover:bg-gray-100 dark:hover:bg-muted text-foreground"
-                              >
-                                {contact.name}
-                                {contact.company ? ` - ${contact.company}` : ""}
-                              </button>
-                            ))
-                          )}
+                  <SelectContent>
+                    {users.data?.map((user) => <SelectItem key={user.id} value={user.id}>{user.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <FormMessage />
+              </FormItem>
+            )} />
+            <FormField control={form.control} name="contactId" render={({ field }) => {
+              const selected = chosenContact?.id === field.value ? chosenContact
+                : defaultContact?.id === field.value ? defaultContact : undefined;
+              return (
+                <FormItem className="gap-1">
+                  <FormLabel>{t("contactLabel")}</FormLabel>
+                  <Popover open={pickerOpen} onOpenChange={(next) => {
+                    if (next) setPickerOpen(true);
+                    else if (!createContact.isPending) closePicker();
+                  }}>
+                    <PopoverTrigger asChild>
+                      <FormControl>
+                        <Button type="button" variant="outline" disabled={pending}
+                          className="h-10 w-full justify-between bg-white text-left font-normal dark:bg-input/30">
+                          <span className={cn("min-w-0 truncate", !selected && "text-muted-foreground")}>
+                            {selected?.name ?? t("selectContact")}
+                          </span>
+                          <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
+                        </Button>
+                      </FormControl>
+                    </PopoverTrigger>
+                    <PopoverContent matchTriggerWidth align="start" className="space-y-2 p-2">
+                      {addingContact ? (
+                        <div className="grid gap-2" onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            saveContact();
+                          }
+                        }}>
+                          <Label htmlFor={contactNameId}>{contactText("nameLabel")}</Label>
+                          <Input id={contactNameId} autoFocus value={contactName} maxLength={100}
+                            onChange={(event) => setContactName(event.target.value)} disabled={pending} />
+                          <Label htmlFor={phoneId}>{contactText("phoneLabel")}</Label>
+                          <Input id={phoneId} type="tel" value={phone}
+                            onChange={(event) => setPhone(event.target.value)} disabled={pending} />
+                          <div className="flex justify-end gap-1">
+                            <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setAddingContact(false)}>
+                              {common("cancel")}
+                            </Button>
+                            <Button type="button" size="sm" disabled={pending || contactName.trim().length < 2} onClick={saveContact}>
+                              {t("saveContact")}
+                            </Button>
+                          </div>
                         </div>
-                      </PopoverContent>
-                    </Popover>
-                    {(selectedContact?.address || selectedContact?.city) && (
-                      <p
-                        className="text-muted-foreground mt-1"
-                        style={{ fontSize: 12 }}
-                      >
-                        {selectedContact?.address && `${t("contactAddress")} `}
-                        {[selectedContact?.address, selectedContact?.city]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                    )}
-                    {selectedContact &&
-                      (selectedContact.bin ||
-                        selectedContact.legalAddress ||
-                        selectedContact.bankAccount ||
-                        selectedContact.bik) && (
-                        <div className="mt-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setIsContactRequisitesOpen((isOpen) => !isOpen)
-                            }
-                            className="flex items-center gap-1 text-muted-foreground hover:text-foreground"
-                            style={{ fontSize: 12 }}
-                          >
-                            {tContact("requisitesHeading")}
-                            {isContactRequisitesOpen ? (
-                              <ChevronUp className="h-3 w-3" />
+                      ) : (
+                        <>
+                          <Input value={search} onChange={(event) => setSearch(event.target.value)}
+                            placeholder={t("searchContacts")} aria-label={t("searchContacts")}
+                            onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} />
+                          <div className="max-h-44 overflow-y-auto" onWheel={(event) => event.stopPropagation()}>
+                            {contacts.isFetching ? (
+                              <p role="status" className="px-2 py-1 text-xs text-muted-foreground">{common("loading")}</p>
+                            ) : contacts.data?.pages.some((page) => page.data.length > 0) ? (
+                              contacts.data.pages.flatMap((page) => page.data).map((contact) => (
+                                <button key={contact.id} type="button" onClick={() => selectContact(contact)}
+                                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:bg-muted">
+                                  <span className="min-w-0 truncate">{contact.name}</span>
+                                  {contact.company && <span className="min-w-0 truncate text-xs text-muted-foreground">{contact.company}</span>}
+                                </button>
+                              ))
                             ) : (
-                              <ChevronDown className="h-3 w-3" />
+                              <p className="px-2 py-1 text-xs text-muted-foreground">{t("contactsNotFound")}</p>
                             )}
-                          </button>
-                          {isContactRequisitesOpen && (
-                            <div
-                              className="mt-1 space-y-0.5 text-muted-foreground"
-                              style={{ fontSize: 12 }}
-                            >
-                              {selectedContact.bin && (
-                                <p>
-                                  {tContact("binLabel")}: {selectedContact.bin}
-                                </p>
-                              )}
-                              {selectedContact.legalAddress && (
-                                <p>
-                                  {tContact("legalAddressLabel")}: {selectedContact.legalAddress}
-                                </p>
-                              )}
-                              {selectedContact.bankAccount && (
-                                <p>
-                                  {tContact("bankAccountLabel")}: {selectedContact.bankAccount}
-                                </p>
-                              )}
-                              {selectedContact.bik && (
-                                <p>
-                                  {tContact("bikLabel")}: {selectedContact.bik}
-                                </p>
-                              )}
-                            </div>
+                          </div>
+                          {can("create", "Contact") && (
+                            <Button type="button" variant="ghost" size="sm" className="w-full justify-start text-primary"
+                              onClick={() => { setContactName(search.trim()); setAddingContact(true); }}>
+                              <Plus className="size-3.5" aria-hidden="true" />
+                              {t("newContact")}
+                            </Button>
                           )}
-                        </div>
+                        </>
                       )}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-7 px-2 text-xs text-primary bg-[#F8F8F7] dark:bg-muted hover:bg-gray-100 dark:hover:bg-muted/80 border border-[#E8E7E2] dark:border-border mt-1.5"
-                      disabled={isPending}
-                      onClick={() => setContactDialogOpen(true)}
-                    >
-                      {t("createContact")}
-                    </Button>
-                    <FormMessage style={{ fontSize: 11 }} />
-                  </FormItem>
-                );
-              }}
-            />
-            <FormField
-              control={form.control}
-              name="ownerId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel style={{ fontSize: 12 }}>
-                    {t("ownerLabel")} <span className="text-destructive">*</span>
-                  </FormLabel>
-                  <Select
-                    value={field.value}
-                    onValueChange={field.onChange}
-                    disabled={usersLoading || isPending}
-                  >
-                    <FormControl>
-                      <SelectTrigger size="sm" style={{ fontSize: 13 }} className="bg-[#F8F8F7] dark:bg-card border-[#E8E7E2] dark:border-border text-foreground">
-                        <SelectValue
-                          placeholder={
-                            usersLoading ? tCommon("loading") : t("selectOwner")
-                          }
-                        />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent className="bg-background border-border">
-                      {users.map((user) => (
-                        <SelectItem
-                          key={user.id}
-                          value={user.id}
-                          style={{ fontSize: 13 }}
-                        >
-                          {user.name} - {user.email}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage style={{ fontSize: 11 }} />
+                    </PopoverContent>
+                  </Popover>
+                  <FormMessage />
                 </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="stageId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel style={{ fontSize: 12 }}>{t("stageLabel")}</FormLabel>
-                  <Select
-                    value={field.value}
-                    onValueChange={field.onChange}
-                    disabled={stagesLoading || isPending}
-                  >
-                    <FormControl>
-                      <SelectTrigger size="sm" style={{ fontSize: 13 }} className="bg-[#F8F8F7] dark:bg-card border-[#E8E7E2] dark:border-border text-foreground">
-                        <SelectValue
-                          placeholder={stagesLoading ? tCommon("loading") : undefined}
-                        />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent className="bg-background border-border">
-                      {stages.map((stage) => (
-                        <SelectItem
-                          key={stage.id}
-                          value={stage.id}
-                          style={{ fontSize: 13 }}
-                        >
-                          {stageLabel(stage)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage style={{ fontSize: 11 }} />
-                </FormItem>
-              )}
-            />
-
-            <div className="grid grid-cols-2 gap-3">
-              <FormField
-                control={form.control}
-                name="value"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel style={{ fontSize: 12 }}>{t("valueLabel")}</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        placeholder={t("valuePlaceholder")}
-                        {...field}
-                        onChange={(event) =>
-                          field.onChange(event.target.valueAsNumber)
-                        }
-                        style={{ fontSize: 13 }}
-                        className="bg-[#F8F8F7] dark:bg-card border-[#E8E7E2] dark:border-border text-foreground"
-                      />
-                    </FormControl>
-                    <FormMessage style={{ fontSize: 11 }} />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="closeDate"
-                render={({ field }) => (
-                  <FormItem className="flex flex-col gap-1.5">
-                    <FormLabel style={{ fontSize: 12, lineHeight: 1 }}>
-                      {t("closeDateLabel")}
-                    </FormLabel>
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <FormControl>
-                          <Button
-                            variant="outline"
-                            className="w-full h-8 pl-3 text-left font-normal text-xs bg-[#F8F8F7] dark:bg-card border border-[#E8E7E2] dark:border-border text-foreground hover:bg-gray-100 dark:hover:bg-muted"
-                          >
-                            {field.value ? (
-                              format(fromDateOnly(field.value)!, "dd/MM/yyyy")
-                            ) : (
-                              <span className="text-muted-foreground">{t("pickDate")}</span>
-                            )}
-                            <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
-                          </Button>
-                        </FormControl>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-auto p-0 bg-white dark:bg-card border dark:border-border" align="start">
-                        <Calendar
-                          mode="single"
-                          selected={fromDateOnly(field.value)}
-                          onSelect={(date) => {
-                            field.onChange(date ? toDateOnly(date) : "");
-                          }}
-                          disabled={(date) =>
-                            date < new Date("1900-01-01")
-                          }
-                          
-                        />
-                      </PopoverContent>
-                    </Popover>
-                    <FormMessage style={{ fontSize: 11 }} />
-                  </FormItem>
-                )}
-              />
-            </div>
-
-            <FormField
-              control={form.control}
-              name="note"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel style={{ fontSize: 12 }}>{t("noteLabel")}</FormLabel>
-                  <FormControl>
-                    <Textarea
-                      placeholder={t("notePlaceholder")}
-                      rows={4}
-                      {...field}
-                      style={{ fontSize: 13, resize: "none" }}
-                      className="bg-[#F8F8F7] dark:bg-card border-[#E8E7E2] dark:border-border text-foreground"
-                    />
-                  </FormControl>
-                  <FormMessage style={{ fontSize: 11 }} />
-                </FormItem>
-              )}
-            />
-
-            <div className="flex gap-2 pt-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="flex-1 text-xs"
-                disabled={isPending}
-                onClick={() => handleOpenChange(false)}
-              >
-                {tCommon("cancel")}
+              );
+            }} />
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => changeOpen(false)}>
+                {common("cancel")}
               </Button>
-              <Button
-                type="submit"
-                size="sm"
-                className="flex-1 text-xs"
-                disabled={isPending}
-              >
-                {isPending ? t("creating") : t("createCta")}
+              <Button type="submit" size="sm" disabled={pending || pickerOpen || (!!pipelineId && !stageId)}>
+                {createDeal.isPending ? t("creating") : t("createCta")}
               </Button>
             </div>
           </form>
         </Form>
       </DialogContent>
-
-      <ContactDialog
-        isOpen={contactDialogOpen}
-        onOpenChange={setContactDialogOpen}
-        onCreated={handleContactCreated}
-      />
     </Dialog>
   );
 }
-  

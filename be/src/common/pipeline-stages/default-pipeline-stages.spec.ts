@@ -1,6 +1,7 @@
 import {
   DEFAULT_PIPELINE_STAGES,
   createDefaultStages,
+  createPipelineStages,
   findFirstOpenStage,
   legacyDealStageFor,
   resolveStageIdByLegacyKey,
@@ -21,9 +22,12 @@ describe('default pipeline stages', () => {
 
   describe('createDefaultStages', () => {
     it('creates all default stages for the given tenant with an explicit tenantId', async () => {
-      const tx = { pipelineStage: { createMany: jest.fn().mockResolvedValue({ count: 5 }) } }
+      const tx = {
+        pipeline: { create: jest.fn().mockResolvedValue({ id: 'pipeline-1' }) },
+        pipelineStage: { createMany: jest.fn().mockResolvedValue({ count: 5 }) },
+      }
 
-      await createDefaultStages(tx as unknown as StageClient, 'tenant-1')
+      await createDefaultStages(tx as unknown as Parameters<typeof createDefaultStages>[0], 'tenant-1')
 
       expect(tx.pipelineStage.createMany).toHaveBeenCalledTimes(1)
       const { data } = tx.pipelineStage.createMany.mock.calls[0][0]
@@ -36,6 +40,21 @@ describe('default pipeline stages', () => {
         'CLOSED_WON',
         'CLOSED_LOST',
       ])
+    })
+  })
+
+  it('creates a complete set of stages scoped to a second pipeline without altering the legacy keys', async () => {
+    const tx = { pipelineStage: { createMany: jest.fn().mockResolvedValue({ count: 5 }) } }
+
+    await createPipelineStages(tx as unknown as StageClient, 'tenant-1', 'secondary', false)
+
+    expect(tx.pipelineStage.createMany).toHaveBeenCalledWith({
+      data: DEFAULT_PIPELINE_STAGES.map((stage) => ({
+        ...stage,
+        tenantId: 'tenant-1',
+        pipelineId: 'secondary',
+        legacyKey: null,
+      })),
     })
   })
 
@@ -88,7 +107,7 @@ describe('default pipeline stages', () => {
 
       await expect(findFirstOpenStage(client as unknown as StageClient, 'tenant-1')).resolves.toBe(stage)
       expect(client.pipelineStage.findFirst).toHaveBeenCalledWith({
-        where: { tenantId: 'tenant-1', kind: 'OPEN' },
+        where: { tenantId: 'tenant-1', kind: 'OPEN', pipelineId: 'default-tenant-1' },
         orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
         select: { id: true, kind: true, legacyKey: true },
       })

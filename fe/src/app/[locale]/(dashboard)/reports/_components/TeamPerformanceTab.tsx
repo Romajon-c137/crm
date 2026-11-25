@@ -13,6 +13,8 @@ import {
 } from "recharts";
 import { ChartCard } from "./ChartCard";
 import { EmptyState } from "./EmptyState";
+import { EmployeeAvatarImage } from "@/components/employee-avatar-image";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { getInitials, getAvatarColors } from "@/lib/helper";
 import { useShortValue } from "@/lib/format";
 import { reportsService } from "@/services/reports.service";
@@ -216,15 +218,18 @@ export function TeamPerformanceTab({ startDate, endDate }: TeamPerformanceTabPro
                       {/* User Profile */}
                       <td className="p-3 pl-4">
                         <div className="flex items-center gap-2.5">
-                          <div
-                            className="size-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0"
-                            style={{
-                              background: getAvatarColors(row.userId).bg,
-                              color: getAvatarColors(row.userId).color,
-                            }}
-                          >
-                            {getInitials(row.name)}
-                          </div>
+                          <Avatar className="size-7 shrink-0">
+                            <EmployeeAvatarImage userId={row.userId} />
+                            <AvatarFallback
+                              className="border-0 text-xs font-bold"
+                              style={{
+                                background: getAvatarColors(row.userId).bg,
+                                color: getAvatarColors(row.userId).color,
+                              }}
+                            >
+                              {getInitials(row.name)}
+                            </AvatarFallback>
+                          </Avatar>
                           <span className="text-[#1A1A18] dark:text-foreground font-medium" style={{ fontSize: 12 }}>
                             {row.name}
                           </span>

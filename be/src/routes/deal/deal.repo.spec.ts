@@ -4,15 +4,26 @@ import { DealRepository } from './deal.repo'
 // The service resolves the PipelineStage (stageId + legacy stage) before any
 // write; the repository writes both columns together and looks nothing up.
 describe('DealRepository dual write of stage + stageId', () => {
-  const buildPrisma = () => ({
+  const buildPrisma = () => {
+    const prisma = {
     pipelineStage: {
-      findFirst: jest.fn().mockResolvedValue({ id: 'stage-x', kind: 'OPEN', legacyKey: null }),
+      findFirst: jest.fn().mockResolvedValue({
+        id: 'stage-won',
+        kind: 'WON',
+        legacyKey: 'CLOSED_WON',
+        outboundTunnel: null,
+      }),
     },
     deal: {
       create: jest.fn().mockResolvedValue({ id: 'deal-1' }),
       update: jest.fn().mockResolvedValue({ id: 'deal-1' }),
     },
-  })
+    }
+    return Object.assign(prisma, {
+      $queryRaw: jest.fn(),
+      $transaction: jest.fn((callback: (tx: typeof prisma) => unknown) => callback(prisma)),
+    })
+  }
 
   it('create() writes the resolved stage together with its stageId', async () => {
     const prisma = buildPrisma()
@@ -56,11 +67,24 @@ describe('DealRepository dual write of stage + stageId', () => {
     const prisma = buildPrisma()
     const repo = new DealRepository(prisma as unknown as PrismaService)
 
-    await repo.updateStage('deal-1', { stageId: 'stage-won', stage: 'CLOSED_WON' })
+    await repo.updateStage(
+      'deal-1',
+      'tenant-1',
+      { stageId: 'stage-won', stage: 'CLOSED_WON' },
+      { stageId: 'stage-won', stage: 'CLOSED_WON' },
+      { stageId: 'stage-old', ownerId: 'u1', masterId: null },
+    )
 
-    expect(prisma.pipelineStage.findFirst).not.toHaveBeenCalled()
+    expect(prisma.pipelineStage.findFirst).toHaveBeenCalled()
     expect(prisma.deal.update).toHaveBeenCalledWith({
-      where: { id: 'deal-1', deletedAt: null },
+      where: {
+        id: 'deal-1',
+        tenantId: 'tenant-1',
+        deletedAt: null,
+        stageId: 'stage-old',
+        ownerId: 'u1',
+        masterId: null,
+      },
       data: { stage: 'CLOSED_WON', stageId: 'stage-won' },
     })
   })
@@ -92,7 +116,13 @@ describe('DealRepository dual write of stage + stageId', () => {
 
     expect(prisma.pipelineStage.findFirst).toHaveBeenCalledWith({
       where: { id: 'stage-x', tenantId: 'tenant-1' },
-      select: { id: true, kind: true, legacyKey: true },
+      select: {
+        id: true,
+        kind: true,
+        legacyKey: true,
+        pipelineId: true,
+        outboundTunnel: { select: { targetStageId: true } },
+      },
     })
   })
 })
@@ -115,9 +145,9 @@ describe('DealRepository archive', () => {
     await repo.findAllByTenant({})
     await repo.findAllByTenant()
 
-    expect(prisma.deal.findMany.mock.calls[0][0].where).toEqual({ deletedAt: null, archivedAt: null })
-    expect(prisma.deal.findMany.mock.calls[1][0].where).toEqual({ deletedAt: null })
-    expect(prisma.deal.findMany.mock.calls[2][0].where).toEqual({ deletedAt: null })
+    expect(prisma.deal.findMany.mock.calls[0][0].where).toEqual({ deletedAt: null, archivedAt: null, AND: [] })
+    expect(prisma.deal.findMany.mock.calls[1][0].where).toEqual({ deletedAt: null, AND: [] })
+    expect(prisma.deal.findMany.mock.calls[2][0].where).toEqual({ deletedAt: null, AND: [] })
   })
 
   it('findAllByTenant() selects phone, address and city of the contact for the board cards', async () => {

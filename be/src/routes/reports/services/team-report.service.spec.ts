@@ -29,6 +29,7 @@ const adminAbility = () => {
 const teamPerformance = async (tables: Pick<ReportsDbTables, 'pipelineStages' | 'deals'>) => {
   const db = buildReportsDb({ users: USERS, kpiTargets: KPI_TARGETS, ...tables }) as never
   const service = new TeamReportService(new ReportsRepository(db), {
+    getPipelineVisibility: () => Promise.resolve(null),
     createForUser: () => Promise.resolve(adminAbility()),
   } as never)
   return TeamPerformanceResDto.schema.parse(await service.getTeamPerformance('2026-01-01', '2026-06-30', ADMIN))
@@ -85,5 +86,39 @@ describe('TeamReportService on the tenant pipeline stages', () => {
     })
 
     expect(result.reps).toEqual(DEFAULT_REPS)
+  })
+})
+
+describe('TeamReportService.updateKpiTarget tenant membership', () => {
+  const reportsRepo = {
+    isActiveTenantUser: jest.fn(),
+    upsertKpiTarget: jest.fn(),
+  }
+  const service = new TeamReportService(
+    reportsRepo as never,
+    {
+      createForUser: jest.fn().mockResolvedValue(adminAbility()),
+    } as never,
+  )
+  const dto = { userId: 'rep-1', month: 11, year: 2026, target: 1000 }
+
+  beforeEach(() => jest.clearAllMocks())
+
+  it('rejects a foreign or deactivated user before the upsert', async () => {
+    reportsRepo.isActiveTenantUser.mockResolvedValue(false)
+
+    await expect(service.updateKpiTarget(dto, ADMIN)).rejects.toMatchObject({ status: 404 })
+
+    expect(reportsRepo.isActiveTenantUser).toHaveBeenCalledWith(ADMIN.tenantId, 'rep-1')
+    expect(reportsRepo.upsertKpiTarget).not.toHaveBeenCalled()
+  })
+
+  it('upserts a KPI for an active member of the same tenant', async () => {
+    reportsRepo.isActiveTenantUser.mockResolvedValue(true)
+    reportsRepo.upsertKpiTarget.mockResolvedValue({ id: 'kpi-1' })
+
+    await expect(service.updateKpiTarget(dto, ADMIN)).resolves.toEqual({ id: 'kpi-1' })
+
+    expect(reportsRepo.upsertKpiTarget).toHaveBeenCalledWith(ADMIN.tenantId, 'rep-1', 11, 2026, 1000)
   })
 })

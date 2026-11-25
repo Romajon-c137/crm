@@ -1,0 +1,3 @@
+interface:
+  display_name: "Change CRM Project"
+  short_description: "Preserve NSTORE CRM architecture when making changes."

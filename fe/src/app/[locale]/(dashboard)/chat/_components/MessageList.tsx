@@ -13,9 +13,10 @@ import {
 } from "@/hooks/useChat";
 import { useMe } from "@/hooks/useAuth";
 import { useRelativeTime } from "@/lib/format";
+import { EmployeeAvatarImage } from "@/components/employee-avatar-image";
 import { getAvatarColors, getInitials } from "@/lib/helper";
 import { cn } from "@/lib/utils";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -390,9 +391,7 @@ function MessageRow({
   return (
     <div className="flex items-start gap-2.5">
       <Avatar className="size-8 shrink-0">
-        {message.sender.avatarUrl && (
-          <AvatarImage src={message.sender.avatarUrl} alt={message.sender.name} />
-        )}
+        <EmployeeAvatarImage userId={message.sender.id} initialUrl={message.sender.avatarUrl} />
         <AvatarFallback
           className="border-0"
           style={{ background: colors.bg, color: colors.color, fontSize: 11, fontWeight: 600 }}
@@ -491,9 +490,7 @@ function ReadReceipt({
             return (
               <div key={member.userId} className="flex items-center gap-2 px-1 py-1">
                 <Avatar className="size-6 shrink-0">
-                  {member.avatarUrl && (
-                    <AvatarImage src={member.avatarUrl} alt={member.name} />
-                  )}
+                  <EmployeeAvatarImage userId={member.userId} initialUrl={member.avatarUrl} />
                   <AvatarFallback
                     className="border-0"
                     style={{ background: colors.bg, color: colors.color, fontSize: 10, fontWeight: 600 }}

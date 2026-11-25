@@ -1,15 +1,35 @@
 import { Injectable } from '@nestjs/common'
 import { PrismaService } from 'src/common/services/prisma.service'
-import { Prisma } from '../../../generated/prisma-client/client'
+import { Contact, Prisma } from '../../../generated/prisma-client/client'
 import { CreateContactBodyType, GetContactsQueryType, UpdateContactBodyType } from './contacts.model'
 
 @Injectable()
 export class ContactsRepository {
   constructor(private readonly prismaService: PrismaService) {}
 
-  create(ownerId: string, data: CreateContactBodyType) {
-    return this.prismaService.contact.create({
+  runTransaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>) {
+    return this.prismaService.$transaction(fn)
+  }
+
+  findImportBatch(tenantId: string, importKey: string) {
+    return this.prismaService.contactImportBatch.findUnique({
+      where: { tenantId_importKey: { tenantId, importKey } },
+    })
+  }
+
+  createImportBatch(tenantId: string, importKey: string, count: number, tx: Prisma.TransactionClient) {
+    return tx.contactImportBatch.create({ data: { tenantId, importKey, count } })
+  }
+
+  create(
+    ownerId: string,
+    data: CreateContactBodyType,
+    client: Pick<Prisma.TransactionClient, 'contact'> = this.prismaService,
+    tenantId?: string,
+  ): Promise<Contact> {
+    return client.contact.create({
       data: {
+        ...(tenantId && { tenantId }),
         ownerId,
         name: data.name,
         email: data.email ?? null,
@@ -24,7 +44,7 @@ export class ContactsRepository {
         bik: data.bik ?? null,
         tags: data.tags ?? [],
         channel: data.channel ?? null,
-      } as Prisma.ContactUncheckedCreateInput,
+      },
     })
   }
 
@@ -69,9 +89,20 @@ export class ContactsRepository {
     })
   }
 
-  update(contactId: string, data: UpdateContactBodyType) {
-    return this.prismaService.contact.update({
-      where: { id: contactId, deletedAt: null },
+  findActiveInTenant(tenantId: string, contactId: string) {
+    return this.prismaService.contact.findFirst({
+      where: { id: contactId, tenantId, deletedAt: null },
+    })
+  }
+
+  update(
+    contactId: string,
+    data: UpdateContactBodyType,
+    client: Pick<Prisma.TransactionClient, 'contact'> = this.prismaService,
+    tenantId?: string,
+  ): Promise<Contact> {
+    return client.contact.update({
+      where: { id: contactId, deletedAt: null, ...(tenantId && { tenantId }) },
       data: { ...data },
     })
   }
@@ -100,6 +131,20 @@ export class ContactsRepository {
     })
   }
 
+  async isWorkspaceMember(tenantId: string, id: string) {
+    return !!(await this.prismaService.user.findFirst({
+      where: { id, tenantId, deletedAt: null },
+      select: { id: true },
+    }))
+  }
+
+  findActiveWorkspaceUsers(tenantId: string) {
+    return this.prismaService.user.findMany({
+      where: { tenantId, deletedAt: null },
+      select: { id: true, email: true },
+    })
+  }
+
   // Find User by email to assign as Owner
   findUserByEmail(email: string) {
     return this.prismaService.user.findFirst({
@@ -108,13 +153,20 @@ export class ContactsRepository {
   }
 
   // Search for existing Contact by email or phone number
-  findByEmailOrPhone(email?: string | null, phone?: string | null) {
-    if (!email && !phone) return null
-    return this.prismaService.contact.findFirst({
+  async findMatchesByEmailOrPhone(
+    email?: string | null,
+    phone?: string | null,
+    client: Pick<Prisma.TransactionClient, 'contact'> = this.prismaService,
+    tenantId?: string,
+  ): Promise<Contact[]> {
+    if (!email && !phone) return []
+    return client.contact.findMany({
       where: {
+        ...(tenantId && { tenantId }),
         deletedAt: null,
         OR: [...(email ? [{ email }] : []), ...(phone ? [{ phone }] : [])],
       },
+      take: 2,
     })
   }
 }

@@ -38,9 +38,13 @@ const STAGES = [
 describe('ContactsService.bulkImport deal stage matching', () => {
   let service: ContactsService
   let seq = 0
+  const tx = { contact: {}, deal: {}, auditLog: {}, contactImportBatch: {} }
   const contactRepository = {
-    prismaService: { user: { findMany: jest.fn().mockResolvedValue([]) } },
-    findByEmailOrPhone: jest.fn().mockResolvedValue(null),
+    findImportBatch: jest.fn().mockResolvedValue(null),
+    findActiveWorkspaceUsers: jest.fn().mockResolvedValue([]),
+    runTransaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+    createImportBatch: jest.fn().mockResolvedValue({ id: 'batch' }),
+    findMatchesByEmailOrPhone: jest.fn().mockResolvedValue([]),
     create: jest.fn(() => {
       seq += 1
       return Promise.resolve({ id: `c${seq}`, name: `Contact ${seq}` })
@@ -50,23 +54,30 @@ describe('ContactsService.bulkImport deal stage matching', () => {
     createWithStage: jest.fn((data: Record<string, unknown>) => Promise.resolve({ id: 'd', ...data })),
   }
   const pipelineStagesRepo = { findAll: jest.fn() }
+  const pipelinePolicy = { stageVisible: jest.fn().mockReturnValue(true) }
+  const caslAbilityFactory = {
+    getPipelineVisibility: jest.fn().mockResolvedValue(pipelinePolicy),
+    createForUser: jest.fn().mockResolvedValue({ cannot: () => false }),
+  }
 
   const importStages = async (dealStages: (string | null | undefined)[], stages = STAGES) => {
     pipelineStagesRepo.findAll.mockResolvedValue(stages)
     const body = {
       contacts: dealStages.map((dealStage, i) => ({ name: `Contact ${i}`, dealTitle: `Deal ${i}`, dealStage })),
     } as BulkImportContactsBodyDto
-    await service.bulkImport(TENANT, 'u1', body)
+    await service.bulkImport(TENANT, { userId: 'u1', role: 'ADMIN', tenantId: TENANT }, body)
     return dealRepository.createWithStage.mock.calls.map(([data]) => ({ stageId: data.stageId, stage: data.stage }))
   }
 
   beforeEach(() => {
     jest.clearAllMocks()
+    pipelinePolicy.stageVisible.mockReturnValue(true)
+    contactRepository.findImportBatch.mockResolvedValue(null)
     service = new ContactsService(
       contactRepository as never,
       { invalidateTenantCache: jest.fn() } as never,
       { logAction: jest.fn() } as never,
-      {} as never,
+      caslAbilityFactory as never,
       dealRepository as never,
       {} as never,
       pipelineStagesRepo as never,
@@ -127,6 +138,70 @@ describe('ContactsService.bulkImport deal stage matching', () => {
     expect(pipelineStagesRepo.findAll).toHaveBeenCalledWith(TENANT)
     expect(dealRepository.createWithStage).toHaveBeenCalledTimes(4)
   })
+
+  it('rejects the whole batch before writing when a deal stage is outside pipeline visibility', async () => {
+    pipelineStagesRepo.findAll.mockResolvedValue(STAGES)
+    pipelinePolicy.stageVisible.mockImplementation((stageId: string) => stageId !== 's-won')
+    const body = {
+      contacts: [{ name: 'Allowed', dealTitle: 'Deal', dealStage: 'Выиграно' }],
+    } as BulkImportContactsBodyDto
+
+    await expect(
+      service.bulkImport(TENANT, { userId: 'u1', role: 'ADMIN', tenantId: TENANT }, body),
+    ).rejects.toMatchObject({ status: 403 })
+
+    expect(contactRepository.create).not.toHaveBeenCalled()
+    expect(dealRepository.createWithStage).not.toHaveBeenCalled()
+  })
+
+  it('returns a completed import without writing contacts or duplicate deals', async () => {
+    contactRepository.findImportBatch.mockResolvedValue({ count: 2 })
+    const body = { importId: '00000000-0000-4000-8000-000000000001', contacts: [] } as BulkImportContactsBodyDto
+
+    await expect(service.bulkImport(TENANT, { userId: 'u1', role: 'ADMIN', tenantId: TENANT }, body)).resolves.toEqual({
+      success: true,
+      count: 2,
+    })
+
+    expect(contactRepository.runTransaction).not.toHaveBeenCalled()
+    expect(dealRepository.createWithStage).not.toHaveBeenCalled()
+  })
+
+  it('rejects an ambiguous email or phone match before opening the write transaction', async () => {
+    pipelineStagesRepo.findAll.mockResolvedValue(STAGES)
+    contactRepository.findMatchesByEmailOrPhone.mockResolvedValueOnce([
+      { id: 'c1', ownerId: 'u1' },
+      { id: 'c2', ownerId: 'u1' },
+    ])
+    const body = {
+      contacts: [{ name: 'Contact', email: 'duplicate@example.com' }],
+    } as BulkImportContactsBodyDto
+
+    await expect(
+      service.bulkImport(TENANT, { userId: 'u1', role: 'ADMIN', tenantId: TENANT }, body),
+    ).rejects.toMatchObject({ status: 409 })
+
+    expect(contactRepository.runTransaction).not.toHaveBeenCalled()
+  })
+
+  it('writes the import marker and all rows through the same transaction client', async () => {
+    pipelineStagesRepo.findAll.mockResolvedValue(STAGES)
+    const body = {
+      importId: '00000000-0000-4000-8000-000000000002',
+      contacts: [{ name: 'Contact', dealTitle: 'Deal', dealStage: 'Лид' }],
+    } as BulkImportContactsBodyDto
+
+    await service.bulkImport(TENANT, { userId: 'u1', role: 'ADMIN', tenantId: TENANT }, body)
+
+    expect(contactRepository.create).toHaveBeenCalledWith('u1', expect.any(Object), tx, TENANT)
+    expect(dealRepository.createWithStage).toHaveBeenCalledWith(expect.objectContaining({ tenantId: TENANT }), tx)
+    expect(contactRepository.createImportBatch).toHaveBeenCalledWith(
+      TENANT,
+      '00000000-0000-4000-8000-000000000002',
+      1,
+      tx,
+    )
+  })
 })
 
 describe('ContactsService.getContactById deals', () => {
@@ -158,7 +233,10 @@ describe('ContactsService.getContactById deals', () => {
       { findOne: jest.fn().mockResolvedValue(contact) } as never,
       {} as never,
       {} as never,
-      { createForUser: jest.fn().mockResolvedValue({ cannot: () => false }) } as never,
+      {
+        getPipelineVisibility: jest.fn().mockResolvedValue(null),
+        createForUser: jest.fn().mockResolvedValue({ cannot: () => false }),
+      } as never,
       {} as never,
       {} as never,
       {} as never,

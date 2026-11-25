@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common'
 import { PrismaService } from 'src/common/services/prisma.service'
+import type { Prisma } from '../../../generated/prisma-client/client'
 import type { PipelineStageKind } from '../../../generated/prisma-client/enums'
 
 // Deal queries pass tenantId explicitly on top of the Prisma tenant extension,
@@ -64,7 +65,14 @@ export class ReportsRepository {
     })
   }
 
-  findUserClosedDeals(tenantId: string, userId: string, kind: PipelineStageKind, start: Date, end: Date) {
+  findUserClosedDeals(
+    tenantId: string,
+    userId: string,
+    kind: PipelineStageKind,
+    start: Date,
+    end: Date,
+    visibility?: Prisma.DealWhereInput,
+  ) {
     return this.prisma.deal.findMany({
       where: {
         tenantId,
@@ -72,6 +80,7 @@ export class ReportsRepository {
         pipelineStage: { tenantId, kind },
         closeDate: { gte: start, lte: end },
         deletedAt: null,
+        ...(visibility && { AND: [visibility] }),
       },
     })
   }
@@ -98,6 +107,13 @@ export class ReportsRepository {
       update: { target },
       create: { tenantId, userId, month, year, target },
     })
+  }
+
+  async isActiveTenantUser(tenantId: string, userId: string) {
+    return !!(await this.prisma.user.findFirst({
+      where: { id: userId, tenantId, deletedAt: null },
+      select: { id: true },
+    }))
   }
 
   findAllDeals(tenantId: string, userFilter: Record<string, any>) {
@@ -128,10 +144,11 @@ export class ReportsRepository {
     })
   }
 
-  findTasks(start: Date, end: Date, isSalesRep: boolean, userId: string) {
+  findTasks(start: Date, end: Date, isSalesRep: boolean, userId: string, visibility?: Prisma.DealWhereInput) {
     return this.prisma.task.findMany({
       where: {
         createdAt: { gte: start, lte: end },
+        ...(visibility && { AND: [{ deal: visibility }] }),
         ...(isSalesRep
           ? {
               deal: {

@@ -65,6 +65,7 @@ export default function ImportExcelDialog({ isOpen, onOpenChange }: ImportExcelD
   }));
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const importIdRef = useRef<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [step, setStep] = useState<"upload" | "mapping" | "preview">("upload");
   const [rawHeaders, setRawHeaders] = useState<string[]>([]);
@@ -72,7 +73,7 @@ export default function ImportExcelDialog({ isOpen, onOpenChange }: ImportExcelD
   const [customMappings, setCustomMappings] = useState<Record<string, string>>({});
   const [isMappingPending, setIsMappingPending] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [rawExcelRows, setRawExcelRows] = useState<any[]>([]);
+  const [rawExcelRows, setRawExcelRows] = useState<Record<string, unknown>[]>([]);
   const [rows, setRows] = useState<ParsedRow[]>([]);
   const { mutateAsync: bulkImport, isPending } = useBulkImportContacts();
 
@@ -367,6 +368,7 @@ export default function ImportExcelDialog({ isOpen, onOpenChange }: ImportExcelD
   };
 
   const handleReset = () => {
+    importIdRef.current = null;
     setFileName(null);
     setRows([]);
     setRawHeaders([]);
@@ -394,7 +396,8 @@ export default function ImportExcelDialog({ isOpen, onOpenChange }: ImportExcelD
     }
 
     try {
-      const result = await bulkImport(validRows);
+      importIdRef.current ??= crypto.randomUUID();
+      const result = await bulkImport({ contacts: validRows, importId: importIdRef.current });
       toast.success(t("toasts.importSuccess", { count: result.count }));
       handleReset();
       onOpenChange(false);

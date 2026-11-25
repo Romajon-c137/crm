@@ -19,6 +19,7 @@ import { PrismaClientKnownRequestError } from '../../../generated/prisma-client/
 
 type FakeStage = {
   id: string
+  pipelineId: string
   tenantId: string
   name: string
   color: string
@@ -72,6 +73,7 @@ class FakeDb {
     const now = new Date(Date.UTC(2026, 0, 1, 0, 0, this.seq))
     const row: FakeStage = {
       id: `stage-${++this.seq}`,
+      pipelineId: `default-${stage.tenantId}`,
       color: 'blue',
       order: 0,
       probability: 10,
@@ -273,6 +275,7 @@ describe('PipelineStagesService', () => {
       new PipelineStagesRepository(prisma),
       redis as unknown as RedisService,
       new AuditLogsService(new AuditLogsRepository(prisma)),
+      { getPipelineVisibility: jest.fn().mockResolvedValue(null) } as never,
     )
   })
 

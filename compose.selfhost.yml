@@ -1,0 +1,107 @@
+name: crm-selfhost
+
+x-backend-build: &backend-build
+  context: ./be
+  args:
+    NODE_IMAGE: node:22-slim
+
+x-backend-environment: &backend-environment
+  NODE_ENV: production
+  PORT: 3001
+  DATABASE_URL: postgresql://crm:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/crm?sslmode=disable
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+  FRONTEND_URL: ${CRM_ORIGIN:-http://localhost:3000}
+  GOOGLE_CALLBACK_URL: ${CRM_ORIGIN:-http://localhost:3000}/api/auth/google/callback
+
+services:
+  postgres:
+    image: postgres:17.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: crm
+      POSTGRES_DB: crm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crm -d crm"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7.4.6-alpine
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    build:
+      <<: *backend-build
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://crm:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/crm?sslmode=disable
+    command: ["./node_modules/.bin/prisma", "migrate", "deploy"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    image: crm-selfhost-backend:local
+    build: *backend-build
+    restart: unless-stopped
+    env_file: .env.selfhost
+    environment: *backend-environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health/ready').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks:
+      default:
+      edge:
+        aliases: [crm-api]
+
+  worker:
+    image: crm-selfhost-backend:local
+    restart: unless-stopped
+    command: ["node", "dist/src/worker.js"]
+    env_file: .env.selfhost
+    environment: *backend-environment
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./fe
+      args:
+        NEXT_PUBLIC_APP_URL: ${CRM_ORIGIN:-http://localhost:3000}
+    restart: unless-stopped
+    networks:
+      edge:
+        aliases: [crm-ui]
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  edge:
+    name: crm_edge
+    external: true

@@ -31,7 +31,7 @@ const overview = async (tables: Pick<ReportsDbTables, 'pipelineStages' | 'deals'
   const db = buildReportsDb({ users: USERS, kpiTargets: KPI_TARGETS, ...tables }) as never
   const service = new OverviewReportService(
     new ReportsRepository(db),
-    { createForUser: () => Promise.resolve(adminAbility()) } as never,
+    { getPipelineVisibility: async () => null, createForUser: () => Promise.resolve(adminAbility()) } as never,
     new PipelineStagesRepository(db),
   )
   return OverviewResSchema.parse(await service.getOverview('2026-01-01', '2026-06-30', ADMIN))

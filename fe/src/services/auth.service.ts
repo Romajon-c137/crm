@@ -45,6 +45,8 @@ export const authService = {
     tenantStatus: "PENDING" | "ACTIVE" | "SUSPENDED";
     /** `false` for Google-only accounts — hide the "change password" form. */
     hasPassword: boolean;
+    usesPipelineVisibility?: boolean;
+    dealCardDeadlineEnabled?: boolean;
     permissions: { action: string; subject: string; conditions?: Record<string, unknown> | null }[];
   }> => {
     const response = await axiosInstance.get("auth/me");

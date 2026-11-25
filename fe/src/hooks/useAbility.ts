@@ -5,6 +5,7 @@ export const useAbility = () => {
 
   const can = (action: string, subject: string, fieldValues?: Record<string, any>): boolean => {
     if (!me || !me.permissions) return false;
+    if (me.usesPipelineVisibility && subject === "Deal" && action === "move") return true;
 
     // ADMIN role (or any role possessing 'manage:all') gets full permissions
     const hasManageAll = me.permissions.some(
@@ -27,7 +28,7 @@ export const useAbility = () => {
         }
 
         // Direct value matching
-        return userValue === value;
+        return userValue === (value === "${user.id}" ? me.id : value);
       });
     });
   };

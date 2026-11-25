@@ -17,6 +17,7 @@ import {
 
 import { useTranslations, useLocale } from "next-intl";
 
+import { EmployeeAvatarImage } from "@/components/employee-avatar-image";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -281,6 +282,7 @@ export function ActivityCard({
           {/* User avatar */}
           <div className="flex items-center gap-2">
             <Avatar className="size-5 shrink-0">
+              <EmployeeAvatarImage userId={activity.user.id} />
               <AvatarFallback
                 style={{
                   background: avatarColor,

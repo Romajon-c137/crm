@@ -27,7 +27,8 @@ export class OverviewReportService {
       )
     }
 
-    const userFilter = {}
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    const dealFilter = policy?.dealFilter ?? {}
     const { start, end } = parseDates(startDateStr, endDateStr)
 
     // Calculate previous period of same duration
@@ -36,11 +37,12 @@ export class OverviewReportService {
     const prevEnd = new Date(start.getTime())
 
     // ─── Metrics ───
-    const [currentDeals, previousDeals, stages] = await Promise.all([
-      this.reportsRepo.findDealsInPeriod(user.tenantId, start, end, userFilter),
-      this.reportsRepo.findDealsInPeriod(user.tenantId, prevStart, prevEnd, userFilter),
-      this.pipelineStagesRepo.findAll(user.tenantId),
+    const [currentDeals, previousDeals, stageCatalog] = await Promise.all([
+      this.reportsRepo.findDealsInPeriod(user.tenantId, start, end, dealFilter),
+      this.reportsRepo.findDealsInPeriod(user.tenantId, prevStart, prevEnd, dealFilter),
+      this.pipelineStagesRepo.findCatalog(user.tenantId),
     ])
+    const stages = policy ? stageCatalog.filter(({ id }) => policy.stageVisible(id)) : stageCatalog
     const stageOf = stageResolver(stages)
     const kindOf = (d: { stageId: string | null }) => stageOf(d)?.kind
     const unstagedCount = currentDeals.filter((d) => !stageOf(d)).length
@@ -133,7 +135,7 @@ export class OverviewReportService {
       temp.setMonth(temp.getMonth() + 1)
     }
 
-    const targets = await this.reportsRepo.findKpiTargets(userFilter)
+    const targets = await this.reportsRepo.findKpiTargets({})
 
     const monthlyData = monthsList.map((m) => {
       const monthTargets = targets.filter((t) => t.month === m.month && t.year === m.year)
@@ -180,7 +182,7 @@ export class OverviewReportService {
     })
 
     // Top deals of the WON stage
-    const topDealsRaw = await this.reportsRepo.findTopWonDeals(user.tenantId, start, end, userFilter, 6)
+    const topDealsRaw = await this.reportsRepo.findTopWonDeals(user.tenantId, start, end, dealFilter, 6)
 
     const topDeals = topDealsRaw.map((d) => {
       return {

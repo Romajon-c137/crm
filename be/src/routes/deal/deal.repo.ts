@@ -1,13 +1,15 @@
+import { BILAL_WORKSPACE_SLUG } from 'src/common/constants/workspace-features'
 import { Injectable } from '@nestjs/common'
 import { PrismaService } from 'src/common/services/prisma.service'
-import { Prisma } from '../../../generated/prisma-client/client'
+import { Deal, Prisma } from '../../../generated/prisma-client/client'
 import type { DealStage } from '../../../generated/prisma-client/enums'
 import { CreateDealBodyType, DealStageType, UpdateDealBodyType } from './deal.model'
-import { findFirstOpenStage } from 'src/common/pipeline-stages/default-pipeline-stages'
+import { findFirstOpenStage, legacyDealStageFor } from 'src/common/pipeline-stages/default-pipeline-stages'
 
 // Dual write (R1): the PipelineStage a deal goes into and the legacy
 // Deal.stage value written next to it (legacyDealStageFor).
 export type DealStageTarget = { stageId: string; stage: DealStage }
+export class DealStageRouteChangedError extends Error {}
 
 @Injectable()
 export class DealRepository {
@@ -21,10 +23,20 @@ export class DealRepository {
     isPaid?: boolean
     // Opt-in: only the board hides archived deals.
     excludeArchived?: boolean
+    pipelineId?: string
+    defaultPipelineOnly?: boolean
+    visibility?: Prisma.DealWhereInput
   }) {
     return this.prismaService.deal.findMany({
       where: {
         deletedAt: null,
+        ...(filters?.pipelineId && { pipelineStage: { pipelineId: filters.pipelineId } }),
+        AND: [
+          ...(filters?.defaultPipelineOnly
+            ? [{ OR: [{ stageId: null }, { pipelineStage: { pipeline: { isDefault: true } } }] }]
+            : []),
+          ...(filters?.visibility ? [filters.visibility] : []),
+        ],
         ...(filters?.excludeArchived && { archivedAt: null }),
         ...(filters?.ownerId && { ownerId: filters.ownerId }),
         ...(filters?.isPaid !== undefined && { isPaid: filters.isPaid }),
@@ -45,6 +57,7 @@ export class DealRepository {
       include: {
         contact: { select: { id: true, name: true, company: true, phone: true, address: true, city: true } },
         owner: { select: { id: true, name: true } },
+        master: { select: { id: true, name: true } },
       },
       orderBy: { createdAt: 'desc' },
     })
@@ -74,6 +87,7 @@ export class DealRepository {
       include: {
         contact: true,
         owner: { select: { id: true, name: true, email: true } },
+        master: { select: { id: true, name: true } },
         tasks: {
           orderBy: { createdAt: 'asc' },
           include: { assignee: { select: { id: true, name: true, email: true } } },
@@ -89,8 +103,45 @@ export class DealRepository {
   findStageById(tenantId: string, stageId: string) {
     return this.prismaService.pipelineStage.findFirst({
       where: { id: stageId, tenantId },
-      select: { id: true, kind: true, legacyKey: true },
+      select: {
+        id: true,
+        kind: true,
+        legacyKey: true,
+        pipelineId: true,
+        outboundTunnel: { select: { targetStageId: true } },
+      },
     })
+  }
+
+  async resolveRoutedStage(tenantId: string, initialStageId: string): Promise<DealStageTarget | null> {
+    return this.resolveRoutedStageWith(this.prismaService, tenantId, initialStageId)
+  }
+
+  private async resolveRoutedStageWith(
+    client: Pick<Prisma.TransactionClient, 'pipelineStage'>,
+    tenantId: string,
+    initialStageId: string,
+  ): Promise<DealStageTarget | null> {
+    const visited = new Set<string>()
+    let stageId = initialStageId
+    while (!visited.has(stageId)) {
+      visited.add(stageId)
+      const stage = await client.pipelineStage.findFirst({
+        where: { id: stageId, tenantId },
+        select: {
+          id: true,
+          kind: true,
+          legacyKey: true,
+          pipelineId: true,
+          outboundTunnel: { select: { targetStageId: true } },
+        },
+      })
+      if (!stage) return null
+      const nextStageId = stage.outboundTunnel?.targetStageId
+      if (!nextStageId) return { stageId: stage.id, stage: legacyDealStageFor(stage) }
+      stageId = nextStageId
+    }
+    return null
   }
 
   findFirstOpenStage(tenantId: string) {
@@ -120,17 +171,74 @@ export class DealRepository {
     })
   }
 
-  update(dealId: string, data: UpdateDealBodyType) {
+  update(dealId: string, { deadline, ...data }: UpdateDealBodyType) {
     return this.prismaService.deal.update({
       where: { id: dealId, deletedAt: null },
-      data,
+      data: { ...data, ...(deadline !== undefined && { deadline: deadline === null ? null : new Date(deadline) }) },
     })
   }
 
-  updateStage(dealId: string, target: DealStageTarget) {
+  async hasCardDeadline(tenantId: string) {
+    return !!(await this.prismaService.tenant.findFirst({
+      where: { id: tenantId, slug: BILAL_WORKSPACE_SLUG },
+      select: { id: true },
+    }))
+  }
+
+  updateAssignedDeadline(tenantId: string, dealId: string, userId: string, deadline: string | null) {
     return this.prismaService.deal.update({
-      where: { id: dealId, deletedAt: null },
-      data: { stage: target.stage, stageId: target.stageId },
+      where: { id: dealId, tenantId, deletedAt: null, OR: [{ ownerId: userId }, { masterId: userId }] },
+      data: { deadline: deadline ? new Date(deadline) : null },
+    })
+  }
+
+  findMasterPipeline(tenantId: string) {
+    return this.prismaService.pipeline.findFirst({
+      where: { tenantId, assignMasterOnClaim: true },
+      select: { id: true },
+    })
+  }
+
+  async isFirstOpenStage(tenantId: string, stageId: string) {
+    const source = await this.prismaService.pipelineStage.findFirst({
+      where: { id: stageId, tenantId, kind: 'OPEN' },
+      select: { pipelineId: true },
+    })
+    if (!source) return false
+
+    const first = await this.prismaService.pipelineStage.findFirst({
+      where: { tenantId, pipelineId: source.pipelineId, kind: 'OPEN' },
+      orderBy: [{ order: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+    })
+    return first?.id === stageId
+  }
+
+  updateStage(
+    dealId: string,
+    tenantId: string,
+    requestedTarget: DealStageTarget,
+    authorizedTarget: DealStageTarget,
+    expected: { stageId: string | null; ownerId: string; masterId: string | null },
+    claim?: { stageId: string; assignment: { ownerId: string } | { masterId: string } },
+  ): Promise<Deal> {
+    return this.prismaService.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id = ${tenantId} FOR UPDATE`
+      const currentTarget = await this.resolveRoutedStageWith(tx, tenantId, requestedTarget.stageId)
+      if (!currentTarget || currentTarget.stageId !== authorizedTarget.stageId) {
+        throw new DealStageRouteChangedError()
+      }
+      return tx.deal.update({
+        where: {
+          id: dealId,
+          tenantId,
+          deletedAt: null,
+          stageId: expected.stageId,
+          ownerId: expected.ownerId,
+          masterId: expected.masterId,
+        },
+        data: { stage: currentTarget.stage, stageId: currentTarget.stageId, ...claim?.assignment },
+      })
     })
   }
 
@@ -150,7 +258,7 @@ export class DealRepository {
 
   // Bulk archive / unarchive. tenantId and deletedAt are explicit, not left to
   // the tenant extension; ids that do not match are skipped. Returns { count }.
-  archiveMany(tenantId: string, dealIds: string[], filters?: { ownerId?: string }) {
+  archiveMany(tenantId: string, dealIds: string[], filters?: { ownerId?: string; visibility?: Prisma.DealWhereInput }) {
     return this.prismaService.deal.updateMany({
       where: {
         id: { in: dealIds },
@@ -158,12 +266,17 @@ export class DealRepository {
         deletedAt: null,
         archivedAt: null,
         ...(filters?.ownerId && { ownerId: filters.ownerId }),
+        ...(filters?.visibility && { AND: [filters.visibility] }),
       },
       data: { archivedAt: new Date() },
     })
   }
 
-  unarchiveMany(tenantId: string, dealIds: string[], filters?: { ownerId?: string }) {
+  unarchiveMany(
+    tenantId: string,
+    dealIds: string[],
+    filters?: { ownerId?: string; visibility?: Prisma.DealWhereInput },
+  ) {
     return this.prismaService.deal.updateMany({
       where: {
         id: { in: dealIds },
@@ -171,6 +284,7 @@ export class DealRepository {
         deletedAt: null,
         archivedAt: { not: null },
         ...(filters?.ownerId && { ownerId: filters.ownerId }),
+        ...(filters?.visibility && { AND: [filters.visibility] }),
       },
       data: { archivedAt: null },
     })
@@ -185,10 +299,12 @@ export class DealRepository {
       contactId: string
       closeDate?: Date | null
       note?: string | null
-    } & DealStageTarget,
-  ) {
-    return this.prismaService.deal.create({
+    } & DealStageTarget & { tenantId?: string },
+    client: Pick<Prisma.TransactionClient, 'deal'> = this.prismaService,
+  ): Promise<Deal> {
+    return client.deal.create({
       data: {
+        ...(data.tenantId && { tenantId: data.tenantId }),
         ownerId: data.ownerId,
         title: data.title,
         value: data.value,
@@ -197,7 +313,7 @@ export class DealRepository {
         contactId: data.contactId,
         closeDate: data.closeDate ?? null,
         note: data.note ?? null,
-      } as Prisma.DealUncheckedCreateInput,
+      },
     })
   }
 }

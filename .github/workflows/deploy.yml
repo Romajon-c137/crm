@@ -15,9 +15,14 @@ permissions:
   packages: write   # push образа в GitHub Container Registry
 
 jobs:
+  quality:
+    name: CI gate for this commit
+    uses: ./.github/workflows/ci.yml
+
   # ─── 1. Собрать образ backend и запушить в ghcr.io с тегом по SHA ─────────────
   image:
     name: build · push ghcr
+    needs: quality
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -53,6 +58,9 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+    outputs:
+      image: ghcr.io/${{ github.repository }}/backend:sha-${{ github.sha }}
 
   # ─── 2. Бэкап прод-БД ПЕРЕД миграциями ───────────────────────────────────────
   # Логический дамп pg_dump через публичный proxy-endpoint Railway — не зависит
@@ -136,24 +144,30 @@ jobs:
   # Миграции уже применены job'ом migrate — Railway только катит новый образ.
   deploy:
     name: railway up
-    needs: migrate
+    needs: [image, migrate]
     runs-on: ubuntu-latest
     environment:
       name: production
       url: ${{ vars.BACKEND_URL }}
     env:
       RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}   # project token, добавить в Secrets руками
+      RELEASE_IMAGE: ${{ needs.image.outputs.image }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Railway CLI
         run: npm i -g @railway/cli
 
+      - name: Point API and worker to the same immutable image
+        run: |
+          railway service source connect --image "$RELEASE_IMAGE" --service "${{ vars.RAILWAY_API_SERVICE }}"
+          railway service source connect --image "$RELEASE_IMAGE" --service "${{ vars.RAILWAY_WORKER_SERVICE }}"
+
       - name: Deploy API service
-        run: railway up --service "${{ vars.RAILWAY_API_SERVICE }}" --ci
+        run: railway service redeploy --service "${{ vars.RAILWAY_API_SERVICE }}" --yes
 
       - name: Deploy worker service
-        run: railway up --service "${{ vars.RAILWAY_WORKER_SERVICE }}" --ci
+        run: railway service redeploy --service "${{ vars.RAILWAY_WORKER_SERVICE }}" --yes
 
   # ─── 5. Health-check как гейт ────────────────────────────────────────────────
   # Ждём 200 от GET /health/ready. Railway с healthcheckPath (be/railway.json)

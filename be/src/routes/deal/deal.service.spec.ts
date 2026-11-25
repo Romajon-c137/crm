@@ -1,6 +1,6 @@
 import { HttpException, HttpStatus } from '@nestjs/common'
 import { AbilityBuilder, createMongoAbility } from '@casl/ability'
-import { DealErrorCode } from 'src/common/errors'
+import { ContactErrorCode, DealErrorCode } from 'src/common/errors'
 import { PrismaService } from 'src/common/services/prisma.service'
 import { PrismaClientKnownRequestError } from '../../../generated/prisma-client/internal/prismaNamespace'
 import { DealService } from './deal.service'
@@ -100,7 +100,7 @@ describe('DealService board vs pipeline', () => {
     ),
   }
   const pipelineStagesRepo = { findAll: jest.fn().mockResolvedValue(STAGES) }
-  const caslAbilityFactory = { createForUser: jest.fn() }
+  const caslAbilityFactory = { getPipelineVisibility: jest.fn().mockResolvedValue(null), createForUser: jest.fn() }
 
   beforeEach(() => {
     jest.clearAllMocks()
@@ -129,6 +129,22 @@ describe('DealService board vs pipeline', () => {
     }
     expect(board.flatMap((c) => c.deals)).toHaveLength(DEALS.length)
     expect(pipelineStagesRepo.findAll).toHaveBeenCalledWith(TENANT)
+  })
+
+  it('queries a selected pipeline and does not put deals from its other stages into a legacy column', async () => {
+    caslAbilityFactory.createForUser.mockResolvedValue(adminAbility())
+    const secondaryStage = { ...STAGES[0], id: 'second-open', legacyKey: null }
+    const secondaryDeal = deal('PROSPECT', ADMIN.userId, secondaryStage.id)
+    pipelineStagesRepo.findAll.mockResolvedValueOnce([secondaryStage])
+    dealRepo.findAllByTenant.mockResolvedValueOnce([secondaryDeal, DEALS[0]])
+
+    const columns = await service.getBoard(TENANT, ADMIN, { pipelineId: 'second' })
+
+    expect(pipelineStagesRepo.findAll).toHaveBeenCalledWith(TENANT, undefined, 'second')
+    expect(dealRepo.findAllByTenant).toHaveBeenCalledWith({ pipelineId: 'second', excludeArchived: true })
+    expect(columns.map(({ stage, deals }) => [stage.id, deals.map(({ id }) => id)])).toEqual([
+      [secondaryStage.id, [secondaryDeal.id]],
+    ])
   })
 
   it('returns the column stage fields and adds stageId to the card', async () => {
@@ -174,7 +190,11 @@ describe('DealService board vs pipeline', () => {
 
     const board = await service.getBoard(TENANT, SALES_REP, { ownerId: 'admin-1' })
 
-    expect(dealRepo.findAllByTenant).toHaveBeenCalledWith({ ownerId: SALES_REP.userId, excludeArchived: true })
+    expect(dealRepo.findAllByTenant).toHaveBeenCalledWith({
+      ownerId: SALES_REP.userId,
+      excludeArchived: true,
+      defaultPipelineOnly: true,
+    })
     const ids = board.flatMap((c) => c.deals.map((d) => d.ownerId))
     expect(ids.length).toBeGreaterThan(0)
     expect(new Set(ids)).toEqual(new Set([SALES_REP.userId]))
@@ -196,7 +216,11 @@ describe('DealService board vs pipeline', () => {
     const expected = { ownerId: 'rep-1', dateFrom: '2026-01-01', dateTo: '2026-02-01', search: 'acme', isPaid: true }
     expect(dealRepo.findAllByTenant).toHaveBeenNthCalledWith(1, expected)
     // The board alone hides archived deals.
-    expect(dealRepo.findAllByTenant).toHaveBeenNthCalledWith(2, { ...expected, excludeArchived: true })
+    expect(dealRepo.findAllByTenant).toHaveBeenNthCalledWith(2, {
+      ...expected,
+      excludeArchived: true,
+      defaultPipelineOnly: true,
+    })
   })
 
   it('rejects a role without read:Deal with 403, like the pipeline', async () => {
@@ -223,6 +247,7 @@ const OTHER_TENANT = 't2'
 const writeStage = (id: string, order: number, kind: string, legacyKey: string | null, tenantId = TENANT) => ({
   id,
   tenantId,
+  pipelineId: `default-${tenantId}`,
   name: id,
   order,
   kind,
@@ -271,7 +296,9 @@ const buildDb = (stages: Row[] = DEFAULT_WRITE_STAGES) => {
   const pick = (row: Row, select?: Record<string, boolean>) =>
     select ? Object.fromEntries(Object.keys(select).map((key) => [key, row[key]])) : row
 
-  return {
+  const db = {
+    pipeline: { findFirst: jest.fn().mockResolvedValue(null) },
+    tenant: { findFirst: jest.fn().mockResolvedValue(null) },
     pipelineStage: {
       findFirst: jest.fn(
         ({
@@ -307,6 +334,10 @@ const buildDb = (stages: Row[] = DEFAULT_WRITE_STAGES) => {
       update: jest.fn(({ data }: { data: Row }) => Promise.resolve({ ...EXISTING_DEAL, ...data })),
     },
   }
+  return Object.assign(db, {
+    $queryRaw: jest.fn().mockResolvedValue([{ id: TENANT }]),
+    $transaction: jest.fn((callback: (tx: typeof db) => unknown) => callback(db)),
+  })
 }
 
 const fkError = (constraint: string) =>
@@ -329,7 +360,11 @@ describe('DealService writes deals into pipeline stages', () => {
   let service: DealService
   const redisService = { invalidateTenantCache: jest.fn() }
   const auditLogsService = { logAction: jest.fn() }
-  const caslAbilityFactory = { createForUser: jest.fn() }
+  const contactsRepo = {
+    isWorkspaceMember: jest.fn().mockResolvedValue(true),
+    findActiveInTenant: jest.fn().mockResolvedValue({ id: 'c1', tenantId: TENANT, ownerId: ADMIN.userId }),
+  }
+  const caslAbilityFactory = { getPipelineVisibility: jest.fn().mockResolvedValue(null), createForUser: jest.fn() }
   const NEW_DEAL = { ownerId: ADMIN.userId, title: 'New deal', value: 50, contactId: 'c1', note: null }
 
   const build = (stages?: Row[]) => {
@@ -337,7 +372,7 @@ describe('DealService writes deals into pipeline stages', () => {
     service = new DealService(
       new DealRepository(db as unknown as PrismaService),
       {} as never,
-      {} as never,
+      contactsRepo as never,
       {} as never,
       redisService as never,
       auditLogsService as never,
@@ -348,11 +383,27 @@ describe('DealService writes deals into pipeline stages', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    contactsRepo.isWorkspaceMember.mockResolvedValue(true)
+    contactsRepo.findActiveInTenant.mockResolvedValue({ id: 'c1', tenantId: TENANT, ownerId: ADMIN.userId })
     caslAbilityFactory.createForUser.mockResolvedValue(adminAbility())
     build()
   })
 
   describe('create (POST /deals)', () => {
+    it('rejects a contact outside the tenant for an administrator and writes nothing', async () => {
+      contactsRepo.findActiveInTenant.mockResolvedValueOnce(null)
+
+      const error = await service.create(TENANT, NEW_DEAL, ADMIN).catch((caught: unknown) => caught)
+
+      expect(error).toBeInstanceOf(HttpException)
+      expect((error as HttpException).getStatus()).toBe(HttpStatus.NOT_FOUND)
+      expect(((error as HttpException).getResponse() as { code: string }).code).toBe(ContactErrorCode.NOT_FOUND)
+      expect(contactsRepo.findActiveInTenant).toHaveBeenCalledWith(TENANT, NEW_DEAL.contactId)
+      expect(db.deal.create).not.toHaveBeenCalled()
+      expect(redisService.invalidateTenantCache).not.toHaveBeenCalled()
+      expect(auditLogsService.logAction).not.toHaveBeenCalled()
+    })
+
     it('without stage or stageId puts the deal into the first open stage', async () => {
       const created = await service.create(TENANT, NEW_DEAL, ADMIN)
 
@@ -438,11 +489,44 @@ describe('DealService writes deals into pipeline stages', () => {
   })
 
   describe('updateDealStage (PATCH /deals/:id/stage)', () => {
+    it('rejects a read-only pipeline policy when CASL does not grant move', async () => {
+      caslAbilityFactory.createForUser.mockResolvedValue(salesRepAbility())
+      caslAbilityFactory.getPipelineVisibility.mockResolvedValueOnce({
+        canRead: () => true,
+        assignmentSubject: (value: unknown) => value,
+      })
+
+      const error = await service
+        .updateDealStage('deal-1', TENANT, { stageId: 's-proposal' }, SALES_REP)
+        .catch((caught: unknown) => caught)
+
+      expect((error as HttpException).getStatus()).toBe(HttpStatus.FORBIDDEN)
+      expect(((error as HttpException).getResponse() as { code: string }).code).toBe(DealErrorCode.FORBIDDEN_MOVE)
+      expect(db.deal.update).not.toHaveBeenCalled()
+    })
+
+    it('authorizes and writes the final stage of a tunnel chain', async () => {
+      build([
+        ...DEFAULT_WRITE_STAGES.filter(({ id }) => !['s-proposal', 's-custom', 's-won'].includes(id)),
+        { ...writeStage('s-proposal', 2, 'OPEN', 'PROPOSAL'), outboundTunnel: { targetStageId: 's-custom' } },
+        { ...writeStage('s-custom', 3, 'OPEN', null), outboundTunnel: { targetStageId: 's-won' } },
+        writeStage('s-won', 4, 'WON', 'CLOSED_WON'),
+      ])
+
+      const updated = await service.updateDealStage('deal-1', TENANT, { stageId: 's-proposal' }, ADMIN)
+
+      expect(db.deal.update).toHaveBeenCalledWith({
+        where: expect.objectContaining({ id: 'deal-1', deletedAt: null }),
+        data: { stage: 'CLOSED_WON', stageId: 's-won' },
+      })
+      expect(updated).toMatchObject({ stage: 'CLOSED_WON', stageId: 's-won' })
+    })
+
     it('legacy { stage } works as before and keeps the audit format', async () => {
       const updated = await service.updateDealStage('deal-1', TENANT, { stage: 'PROPOSAL' }, ADMIN)
 
       expect(db.deal.update).toHaveBeenCalledWith({
-        where: { id: 'deal-1', deletedAt: null },
+        where: expect.objectContaining({ id: 'deal-1', deletedAt: null }),
         data: { stage: 'PROPOSAL', stageId: 's-proposal' },
       })
       expect(updated).toMatchObject({ stage: 'PROPOSAL', stageId: 's-proposal' })
@@ -450,6 +534,95 @@ describe('DealService writes deals into pipeline stages', () => {
         expect.objectContaining({ changes: { stage: { old: 'QUALIFIED', new: 'PROPOSAL' } } }),
       )
       expect(redisService.invalidateTenantCache).toHaveBeenCalledWith(TENANT)
+    })
+
+    it('sets the master and preserves the owner when a user takes a deal in production', async () => {
+      db.pipeline.findFirst.mockResolvedValue({ id: `default-${TENANT}` })
+      db.deal.findFirst.mockResolvedValueOnce({
+        ...EXISTING_DEAL,
+        stage: 'PROSPECT',
+        stageId: 's-prospect',
+        ownerId: SALES_REP.userId,
+      })
+
+      const updated = await service.updateDealStage('deal-1', TENANT, { stageId: 's-qualified' }, ADMIN)
+
+      expect(db.deal.update).toHaveBeenCalledWith({
+        where: expect.objectContaining({ id: 'deal-1', deletedAt: null, stageId: 's-prospect' }),
+        data: { stage: 'QUALIFIED', stageId: 's-qualified', masterId: ADMIN.userId },
+      })
+      expect(updated.masterId).toBe(ADMIN.userId)
+    })
+
+    it('assigns the mover when leaving the first open stage, even when the deal already has an owner', async () => {
+      db.deal.findFirst.mockResolvedValueOnce({
+        ...EXISTING_DEAL,
+        stage: 'PROSPECT',
+        stageId: 's-prospect',
+        ownerId: SALES_REP.userId,
+      })
+
+      const updated = await service.updateDealStage('deal-1', TENANT, { stageId: 's-qualified' }, ADMIN)
+
+      expect(db.deal.update).toHaveBeenCalledWith({
+        where: expect.objectContaining({ id: 'deal-1', deletedAt: null, stageId: 's-prospect' }),
+        data: { stage: 'QUALIFIED', stageId: 's-qualified', ownerId: ADMIN.userId },
+      })
+      expect(updated.ownerId).toBe(ADMIN.userId)
+      expect(auditLogsService.logAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          changes: expect.objectContaining({ ownerId: { old: SALES_REP.userId, new: ADMIN.userId } }),
+        }),
+      )
+    })
+
+    it('allows only one of two moves authorized from the same deal version and audits only the winner', async () => {
+      let currentStageId = EXISTING_DEAL.stageId
+      db.deal.update.mockImplementation(({ where, data }: { where: Row; data: Row }) => {
+        if (where.stageId !== currentStageId) {
+          return Promise.reject(
+            new PrismaClientKnownRequestError('Missing record', {
+              code: 'P2025',
+              clientVersion: 'test',
+            }),
+          )
+        }
+        currentStageId = data.stageId as string
+        return Promise.resolve({ ...EXISTING_DEAL, ...data })
+      })
+
+      const results = await Promise.allSettled([
+        service.updateDealStage('deal-1', TENANT, { stageId: 's-proposal' }, ADMIN),
+        service.updateDealStage('deal-1', TENANT, { stageId: 's-won' }, ADMIN),
+      ])
+
+      expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1)
+      const rejected = results.find(({ status }) => status === 'rejected')
+      expect(rejected?.status).toBe('rejected')
+      if (!rejected || rejected.status !== 'rejected') throw new Error('Expected one rejected move')
+      expect(rejected.reason.getStatus()).toBe(HttpStatus.CONFLICT)
+      expect(rejected.reason.getResponse().code).toBe(DealErrorCode.STAGE_CHANGED)
+      expect(auditLogsService.logAction).toHaveBeenCalledTimes(1)
+    })
+
+    it('rejects a stale move out of the first stage without changing the responsible user again', async () => {
+      db.deal.findFirst.mockResolvedValueOnce({
+        ...EXISTING_DEAL,
+        stage: 'PROSPECT',
+        stageId: 's-prospect',
+      })
+      db.deal.update.mockRejectedValueOnce(
+        new PrismaClientKnownRequestError('Missing record', {
+          code: 'P2025',
+          clientVersion: 'test',
+        }),
+      )
+
+      const error = await service.updateDealStage('deal-1', TENANT, { stageId: 's-qualified' }, ADMIN).catch((e) => e)
+
+      expect(error.getStatus()).toBe(HttpStatus.CONFLICT)
+      expect(error.getResponse().code).toBe(DealErrorCode.STAGE_CHANGED)
+      expect(auditLogsService.logAction).not.toHaveBeenCalled()
     })
 
     it('rejects the legacy { stage } whose default stage was deleted with 422 INVALID_STAGE, not 500', async () => {
@@ -466,7 +639,7 @@ describe('DealService writes deals into pipeline stages', () => {
       await service.updateDealStage('deal-1', TENANT, { stage: 'PROSPECT' }, ADMIN)
 
       expect(db.deal.update).toHaveBeenCalledWith({
-        where: { id: 'deal-1', deletedAt: null },
+        where: expect.objectContaining({ id: 'deal-1', deletedAt: null }),
         data: { stage: 'PROSPECT', stageId: 's-prospect' },
       })
     })
@@ -481,7 +654,7 @@ describe('DealService writes deals into pipeline stages', () => {
       await service.updateDealStage('deal-1', TENANT, { stageId }, ADMIN)
 
       expect(db.deal.update).toHaveBeenCalledWith({
-        where: { id: 'deal-1', deletedAt: null },
+        where: expect.objectContaining({ id: 'deal-1', deletedAt: null }),
         data: { stage: legacy, stageId },
       })
       expect(auditLogsService.logAction).toHaveBeenCalledWith(
@@ -519,7 +692,56 @@ describe('DealService writes deals into pipeline stages', () => {
     })
   })
 
+  describe('updateDeadline', () => {
+    it('lets the assigned master change just the deadline', async () => {
+      db.tenant.findFirst.mockResolvedValueOnce({ id: TENANT })
+      db.deal.findFirst.mockResolvedValueOnce({ ...EXISTING_DEAL, masterId: SALES_REP.userId })
+
+      await service.updateDeadline('deal-1', { deadline: '2026-11-30' }, SALES_REP)
+
+      expect(db.deal.update).toHaveBeenCalledWith({
+        where: {
+          id: 'deal-1',
+          tenantId: TENANT,
+          deletedAt: null,
+          OR: [{ ownerId: SALES_REP.userId }, { masterId: SALES_REP.userId }],
+        },
+        data: { deadline: new Date('2026-11-30T00:00:00.000Z') },
+      })
+    })
+
+    it('rejects a non-assignee and disables the shortcut outside Bilal', async () => {
+      db.tenant.findFirst.mockResolvedValueOnce({ id: TENANT })
+      await expect(service.updateDeadline('deal-1', { deadline: null }, SALES_REP)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: DealErrorCode.FORBIDDEN_DEADLINE }),
+      })
+      await expect(service.updateDeadline('deal-1', { deadline: null }, ADMIN)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: DealErrorCode.NOT_FOUND }),
+      })
+      expect(db.deal.update).not.toHaveBeenCalled()
+    })
+  })
+
   describe('update (PATCH /deals/:id)', () => {
+    it('writes a date-only deadline and clears it when the user removes it', async () => {
+      await service.update('deal-1', TENANT, { deadline: '2026-11-10' }, ADMIN)
+      expect(db.deal.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: { deadline: new Date('2026-11-10T00:00:00.000Z') },
+        }),
+      )
+
+      await service.update('deal-1', TENANT, { deadline: null }, ADMIN)
+      expect(db.deal.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: { deadline: null } }))
+    })
+
+    it('rejects invalid deadline dates before writing', async () => {
+      await expect(service.update('deal-1', TENANT, { deadline: '2026-02-30' }, ADMIN)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: DealErrorCode.INVALID_DEADLINE }),
+      })
+      expect(db.deal.update).not.toHaveBeenCalled()
+    })
+
     it('cannot change stage or stageId (or other non-editable columns) around the dual write', async () => {
       const body = { title: 'Renamed', stage: 'CLOSED_WON', stageId: 's-won', isPaid: true, tenantId: OTHER_TENANT }
 
@@ -555,7 +777,10 @@ describe('DealService board hides archived deals', () => {
       Promise.resolve([live, archived].filter((d) => !filters?.excludeArchived || d.archivedAt === null)),
     ),
   }
-  const caslAbilityFactory = { createForUser: jest.fn().mockResolvedValue(adminAbility()) }
+  const caslAbilityFactory = {
+    getPipelineVisibility: jest.fn().mockResolvedValue(null),
+    createForUser: jest.fn().mockResolvedValue(adminAbility()),
+  }
   const service = new DealService(
     dealRepo as never,
     {} as never,
@@ -575,14 +800,14 @@ describe('DealService board hides archived deals', () => {
 
       expect(board.flatMap((c) => c.deals.map((d) => d.id))).toEqual([live.id])
     }
-    expect(dealRepo.findAllByTenant).toHaveBeenNthCalledWith(1, { excludeArchived: true })
-    expect(dealRepo.findAllByTenant).toHaveBeenNthCalledWith(2, { excludeArchived: true })
+    expect(dealRepo.findAllByTenant).toHaveBeenNthCalledWith(1, { excludeArchived: true, defaultPipelineOnly: true })
+    expect(dealRepo.findAllByTenant).toHaveBeenNthCalledWith(2, { excludeArchived: true, defaultPipelineOnly: true })
   })
 
   it('returns archived deals with includeArchived=true, cards carry archivedAt', async () => {
     const board = await service.getBoard(TENANT, ADMIN, { includeArchived: 'true' })
 
-    expect(dealRepo.findAllByTenant).toHaveBeenCalledWith({})
+    expect(dealRepo.findAllByTenant).toHaveBeenCalledWith({ defaultPipelineOnly: true })
     const cards = board.flatMap((c) => c.deals)
     expect(cards.map((d) => [d.id, d.archivedAt])).toEqual([
       [live.id, null],
@@ -644,7 +869,7 @@ describe('DealService.setArchived (POST /deals/archive, /deals/unarchive)', () =
   }
   const redisService = { invalidateTenantCache: jest.fn() }
   const auditLogsService = { logAction: jest.fn() }
-  const caslAbilityFactory = { createForUser: jest.fn() }
+  const caslAbilityFactory = { getPipelineVisibility: jest.fn().mockResolvedValue(null), createForUser: jest.fn() }
   const byId = (id: string) => rows.find((r) => r.id === id)
 
   const repUpdateAbility = () => {
@@ -784,6 +1009,10 @@ describe('DealService.setArchived (POST /deals/archive, /deals/unarchive)', () =
 
 describe('deal responses', () => {
   const row = { ...EXISTING_DEAL, stageId: 's-qualified' }
+
+  it('accepts deal numbers above the former four-digit limit', () => {
+    expect(CreateDealResSchema.parse({ ...row, number: 10_000 }).number).toBe(10_000)
+  })
 
   it('create/update responses add stageId and keep every old field', () => {
     const parsed = CreateDealResSchema.parse(row)

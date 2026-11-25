@@ -147,7 +147,8 @@ export const useDeleteContact = () => {
 export const useBulkImportContacts = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (contacts: BulkImportContactItem[]) => contactsService.bulkImport(contacts),
+    mutationFn: ({ contacts, importId }: { contacts: BulkImportContactItem[]; importId: string }) =>
+      contactsService.bulkImport(contacts, importId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: contactKeys.lists() });
     },

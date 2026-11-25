@@ -38,7 +38,7 @@ export class InvitationsController {
   @Roles(ROLE.ADMIN, ROLE.MANAGER)
   @Delete(':id')
   revokeInvitation(@Param('id') id: string, @CurrentUser() user: AccessTokenPayload) {
-    return this.invitationsService.revokeInvitation(id, user.tenantId)
+    return this.invitationsService.revokeInvitation(id, user.tenantId, user)
   }
 
   @UseGuards(JwtAuthGuard, TenantStatusGuard, RolesGuard)

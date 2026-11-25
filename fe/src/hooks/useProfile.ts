@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { profileService } from "@/services/profile.service";
 import { useApiError } from "@/hooks/useApiError";
+import { userKeys } from "@/hooks/useUsers";
 
 // After any profile change, refresh `auth/me` so the sidebar (name + avatar)
 // and anything else reading the current user updates immediately.
@@ -38,6 +39,7 @@ export const useUploadAvatar = () => {
     onSuccess: () => {
       toast.success(t("avatarSaved"));
       queryClient.invalidateQueries({ queryKey: ME_KEY });
+      queryClient.invalidateQueries({ queryKey: userKeys.lists() });
     },
     onError: (error: unknown) => {
       toast.error(getApiError(error, t("avatarError")));
@@ -55,6 +57,7 @@ export const useRemoveAvatar = () => {
     onSuccess: () => {
       toast.success(t("avatarRemoved"));
       queryClient.invalidateQueries({ queryKey: ME_KEY });
+      queryClient.invalidateQueries({ queryKey: userKeys.lists() });
     },
     onError: (error: unknown) => {
       toast.error(getApiError(error, t("avatarError")));

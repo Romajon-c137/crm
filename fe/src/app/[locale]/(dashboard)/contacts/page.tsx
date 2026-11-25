@@ -7,6 +7,7 @@ import { useDebounceValue } from "usehooks-ts";
 import { ChevronDown, Plus, Search, FileSpreadsheet } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useAbility } from "@/hooks/useAbility";
 import { useGetContacts } from "@/hooks/useContacts";
 import ContactTable from "@/app/[locale]/(dashboard)/contacts/_components/ContactTable";
 import { Contact, ContactTagConst } from "@/lib/validations/contacts.scheme";
@@ -23,6 +24,7 @@ import {
 
 const ContactsPage = () => {
   const t = useTranslations("contacts");
+  const { can } = useAbility();
   const [search, setSearch] = useState("");
   const [selectedTag, setSelectedTag] = useState<string | undefined>(undefined);
   const [selectedCity, setSelectedCity] = useState<string | undefined>(undefined);
@@ -131,7 +133,7 @@ const ContactsPage = () => {
                 </DropdownMenuContent>
               </DropdownMenu>
 
-              <DesktopOnly feature="contacts-import">
+              {can("import", "Contact") && <DesktopOnly feature="contacts-import">
                 <Button
                   variant="outline"
                   size="sm"
@@ -141,16 +143,16 @@ const ContactsPage = () => {
                   <FileSpreadsheet size={13} className="text-green-600" />
                   {t("importExcel")}
                 </Button>
-              </DesktopOnly>
+              </DesktopOnly>}
 
-              <Button
+              {can("create", "Contact") && <Button
                 size="sm"
                 className="h-8 gap-1.5 text-xs cursor-pointer"
                 onClick={() => setDialog({ isOpen: true })}
               >
                 <Plus size={13} />
                 {t("addContact")}
-              </Button>
+              </Button>}
             </div>
           </header>
           {/* ── Main content ─────────────────────────────────────────────────── */}
@@ -161,7 +163,7 @@ const ContactsPage = () => {
                 onDirect={handleDirect}
                 isPending={isLoading}
                 onEdit={(contact) => setDialog({ isOpen: true, contact })}
-                onAdd={() => setDialog({ isOpen: true })}
+                onAdd={can("create", "Contact") ? () => setDialog({ isOpen: true }) : undefined}
                 hasNextPage={hasNextPage}
                 isFetchingNextPage={isFetchingNextPage}
                 fetchNextPage={fetchNextPage}

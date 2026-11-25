@@ -1,25 +1,27 @@
 "use client";
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Archive, ArchiveRestore, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { Deal } from "./types";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { PaymentStatusBadge } from "@/components/ui/PaymentStatusBadge";
 import { ArchivedBadge } from "@/components/ui/ArchivedBadge";
+import { isDealOverdue } from "@/lib/dealDeadline";
 import { isDealArchived } from "@/lib/dealArchive";
 import { useMe } from "@/hooks/useAuth";
-import { useUpdateDealPaymentStatus } from "@/hooks/useDeals";
+import { DealDeadlineControl } from "./DealDeadlineControl";
+import { useAbility } from "@/hooks/useAbility";
 import { useDealSelectionStore } from "@/stores/dealSelection-store";
 import { SelectionCheckbox } from "./SelectionCheckbox";
+import { DealParticipants } from "./DealParticipants";
 
 interface Props {
   deal: Deal;
+  today: string;
   // The column's stage is the WON stage
   isWon?: boolean;
   onEdit: () => void;
@@ -28,32 +30,21 @@ interface Props {
   onUnarchive: () => void;
 }
 
-function getInitials(name: string): string {
-  return name
-    .split(" ")
-    .map((w) => w[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-}
-
-function formatValue(value: number, units: { billion: string; million: string }): string {
-  if (value === 0) return "—";
-  const millions = value / 1_000_000;
-  if (millions >= 1000)
-    return `${(millions / 1000).toFixed(1).replace(".0", "")} ${units.billion}`;
-  return `${millions % 1 === 0 ? millions : millions.toFixed(1)}${units.million}`;
-}
-
-export function DealCard({ deal, isWon = false, onEdit, onDelete, onArchive, onUnarchive }: Props) {
+export function DealCard({ deal, today, isWon = false, onEdit, onDelete, onArchive, onUnarchive }: Props) {
   const t = useTranslations("pipeline");
-  const units = { billion: t("units.billion"), million: t("units.million") };
+  const format = useFormatter();
+  const createdAt = new Date(deal.createdAt);
   // An archived card is not draggable (no listeners); it stays a drop target
   // so other cards can still be dropped next to it.
   const isArchived = isDealArchived(deal);
+  const overdue = !isArchived && isDealOverdue(deal, today);
   // Selection mode: a click anywhere toggles the card, nothing is draggable
   // (disabled drops the listeners, so the pointer and touch sensors never start).
   const selectionMode = useDealSelectionStore((s) => s.selectionMode);
+  const { can } = useAbility();
+  const { data: me } = useMe();
+  const canOpen = deal.canOpen !== false;
+  const canMove = can("move", "Deal", { ownerId: deal.ownerId });
   const selected = useDealSelectionStore((s) => s.selectedIds.has(deal.id));
   const toggleDeal = useDealSelectionStore((s) => s.toggleDeal);
   const {
@@ -65,14 +56,10 @@ export function DealCard({ deal, isWon = false, onEdit, onDelete, onArchive, onU
     isDragging,
   } = useSortable({
     id: deal.id,
-    disabled: isArchived || selectionMode,
+    disabled: { draggable: isArchived || selectionMode || !canMove },
   });
 
   const [hovered, setHovered] = useState(false);
-
-  const { data: me } = useMe();
-  const canTogglePayment = me?.role === "ADMIN" || me?.role === "MANAGER";
-  const updatePaymentStatus = useUpdateDealPaymentStatus(deal.id);
 
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -84,6 +71,7 @@ export function DealCard({ deal, isWon = false, onEdit, onDelete, onArchive, onU
   return (
     <div
       ref={setNodeRef}
+      data-overdue={overdue || undefined}
       style={style}
       {...listeners}
       {...attributes}
@@ -94,38 +82,45 @@ export function DealCard({ deal, isWon = false, onEdit, onDelete, onArchive, onU
         "bg-background rounded-lg px-3 py-2 select-none transition-shadow duration-150 relative",
         selectionMode
           ? "cursor-pointer"
-          : isArchived
+          : isArchived || !canMove
             ? "cursor-default"
             : "cursor-grab touch-none",
-        isWon ? "border-[1.5px] border-[#3B6D11]" : "border border-border/70",
+        overdue
+          ? "border-[1.5px] border-red-500 dark:border-red-400"
+          : isWon ? "border-[1.5px] border-[#3B6D11]" : "border border-border/70",
         !isDragging && hovered
           ? "shadow-[0_2px_10px_rgba(0,0,0,0.07)]"
           : "shadow-none",
         selected && "ring-2 ring-primary",
       )}
     >
-      <div className="flex items-center gap-2 mb-0.5">
-        {/* Slot before the title: the checkbox replaces the won check */}
-        {selectionMode ? (
+      {(deal.number != null || me?.dealCardDeadlineEnabled) && (
+        <div className="mb-0.5 flex min-w-0 items-center justify-between gap-2">
+          {deal.number != null && (
+            <span className="text-xs tabular-nums text-muted-foreground">
+              #{String(deal.number).padStart(4, "0")}
+            </span>
+          )}
+          {me?.dealCardDeadlineEnabled && (
+            <div className="ml-auto">
+              <DealDeadlineControl id={deal.id} deadline={deal.deadline} overdue={overdue}
+                editable={me.id === deal.ownerId || me.id === deal.master?.id}
+                disabled={selectionMode || isDragging} compact />
+            </div>
+          )}
+        </div>
+      )}
+      <div className="mb-0.5 flex items-start gap-2">
+        {selectionMode && (
           <SelectionCheckbox
             checked={selected}
             onCheckedChange={() => toggleDeal(deal.id)}
             aria-label={deal.title}
           />
-        ) : isWon && (
-          <div className="size-4 shrink-0 rounded-full bg-[#3B6D11] flex items-center justify-center">
-            <svg width="9" height="7" viewBox="0 0 9 7" fill="none">
-              <path
-                d="M1 3.5L3.5 6L8 1"
-                stroke="white"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </div>
         )}
-        <Link
+        {!canOpen ? (
+          <span className="min-w-0 flex-1 wrap-anywhere text-[13px] font-medium leading-[1.4]">{deal.title}</span>
+        ) : <Link
           href={`/pipeline/${deal.id}`}
           onClick={(e) => {
             // In selection mode the click selects the card instead
@@ -135,7 +130,7 @@ export function DealCard({ deal, isWon = false, onEdit, onDelete, onArchive, onU
           onMouseDown={(e) => e.stopPropagation()}
           title={deal.title}
           className={cn(
-            "block truncate transition-colors flex-1 min-w-0",
+            "block min-w-0 flex-1 whitespace-normal wrap-anywhere transition-colors",
             hovered ? "text-primary" : "text-foreground",
           )}
           style={{
@@ -146,7 +141,7 @@ export function DealCard({ deal, isWon = false, onEdit, onDelete, onArchive, onU
           }}
         >
           {deal.title}
-        </Link>
+        </Link>}
         <div
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
@@ -210,51 +205,16 @@ export function DealCard({ deal, isWon = false, onEdit, onDelete, onArchive, onU
         </div>
       </div>
 
-      <p
-        className="text-muted-foreground"
-        style={{ fontSize: 12, marginBottom: 6 }}
-      >
+      <p className="mb-1.5 truncate text-xs text-muted-foreground" title={deal.contact.name}>
         {deal.contact.name}
         {isArchived && <ArchivedBadge className="ml-1.5" />}
       </p>
 
-      <div className="flex items-center gap-2">
-        {/* In selection mode the badge is plain text and the click selects the card */}
-        <div
-          onClick={selectionMode ? undefined : (e) => e.stopPropagation()}
-          onMouseDown={selectionMode ? undefined : (e) => e.stopPropagation()}
-          className="min-w-0 shrink"
-        >
-          <PaymentStatusBadge
-            isPaid={deal.isPaid}
-            disabled={updatePaymentStatus.isPending}
-            onToggle={
-              canTogglePayment && !selectionMode
-                ? () =>
-                    updatePaymentStatus.mutate({ isPaid: !deal.isPaid })
-                : undefined
-            }
-            className="block max-w-full truncate px-2"
-          />
-        </div>
-
-        <span
-          className="text-foreground shrink-0 whitespace-nowrap"
-          style={{ fontSize: 12, fontWeight: 600 }}
-        >
-          {formatValue(Number(deal.value), units)}
-        </span>
-
-        <div className="flex items-center ml-auto shrink-0">
-          <Avatar className="size-5">
-            <AvatarFallback
-              className="border-0 bg-primary/10 text-primary"
-              style={{ fontSize: 8, fontWeight: 700, letterSpacing: "0.02em" }}
-            >
-              {getInitials(deal.owner.name)}
-            </AvatarFallback>
-          </Avatar>
-        </div>
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <time dateTime={createdAt.toISOString()} className="shrink-0 whitespace-nowrap tabular-nums">
+          {format.dateTime(createdAt, { day: "2-digit", month: "2-digit" })}
+        </time>
+        <DealParticipants owner={deal.owner} master={deal.master} disabled={selectionMode || isDragging} />
       </div>
     </div>
   );

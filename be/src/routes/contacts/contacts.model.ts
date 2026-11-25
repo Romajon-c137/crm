@@ -186,6 +186,7 @@ export const BulkImportContactItemSchema = z.object({
 
 // Validation schema for the request body sent to the API
 export const BulkImportContactsBodySchema = z.object({
+  importId: z.string().uuid().optional(),
   contacts: z.array(BulkImportContactItemSchema),
 })
 
