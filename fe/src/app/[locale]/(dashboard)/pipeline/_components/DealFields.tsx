@@ -37,14 +37,14 @@ type Draft = {
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="min-w-0 space-y-1">
-      <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      {children}
+    <div className="grid min-w-0 grid-cols-[minmax(0,36%)_minmax(0,1fr)] items-baseline gap-x-3 py-1">
+      <span className="text-[11px] leading-snug text-muted-foreground">{label}</span>
+      <div className="min-w-0 text-sm font-medium text-foreground">{children}</div>
     </div>
   );
 }
 
-const triggerClass = "flex min-h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-transparent px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30";
+const triggerClass = "flex min-h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-transparent px-2 py-1.5 text-left text-sm font-medium transition-colors hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30";
 
 export function DealFields({ deal }: { deal: DealDetail }) {
   const t = useTranslations("pipeline.form");
@@ -110,6 +110,7 @@ export function DealFields({ deal }: { deal: DealDetail }) {
     const inputProps = {
       "aria-label": label,
       autoFocus: true,
+      className: "px-2",
       value: values[field],
       disabled: update.isPending,
       onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change(field, event.target.value),
@@ -131,22 +132,22 @@ export function DealFields({ deal }: { deal: DealDetail }) {
           )
         ) : editable ? (
           <button type="button" aria-label={label} className={triggerClass} onClick={() => setActive(field)}>
-            <span className={field === "title" ? "[overflow-wrap:anywhere] text-xl font-semibold" : "whitespace-pre-wrap [overflow-wrap:anywhere]"}>{display}</span>
+            <span className={field === "title" ? "[overflow-wrap:anywhere] text-base font-semibold" : "whitespace-pre-wrap [overflow-wrap:anywhere]"}>{display}</span>
           </button>
-        ) : <p className="min-h-9 whitespace-pre-wrap break-words py-1.5 text-sm">{display}</p>}
+        ) : <p className="min-h-9 whitespace-pre-wrap break-words px-2 py-1.5">{display}</p>}
         {error && <p className="text-xs text-destructive">{error}</p>}
       </Field>
     );
   };
 
   return (
-    <section className="space-y-4 border-b px-5 py-5 max-md:px-4">
-      <div className="flex items-center justify-between gap-3">
+    <section className="border-b px-5 py-5 max-md:px-4">
+      <div className="mb-3 flex items-center justify-between gap-3">
         <h1 className="text-sm font-semibold">{tDetail("details")}</h1>
         {deal.archivedAt && <ArchivedBadge />}
       </div>
-      {textField("title", t("nameLabel"), values.title || "—")}
-      <div className="grid grid-cols-2 gap-x-4 gap-y-4">
+      <div className="divide-y divide-border/60">
+        {textField("title", t("nameLabel"), values.title || "—")}
         {textField("value", t("valueLabel"), validValue ? formatCurrency(Number(values.value)) : "—")}
         {textField("closeDate", t("closeDateLabel"), values.closeDate ? new Date(values.closeDate).toLocaleDateString(locale, { timeZone: "UTC" }) : "—")}
 
@@ -162,7 +163,7 @@ export function DealFields({ deal }: { deal: DealDetail }) {
                 {stages.map((stage) => <SelectItem key={stage.id} value={stage.id}>{stageLabel(stage)}</SelectItem>)}
               </SelectContent>
             </Select>
-          ) : <StageBadge stageId={deal.stageId} legacyStage={deal.stage} />}
+          ) : <div className="px-2 py-1.5"><StageBadge stageId={deal.stageId} legacyStage={deal.stage} /></div>}
         </Field>
 
         <Field label={tDetail("payment")}>
@@ -176,7 +177,7 @@ export function DealFields({ deal }: { deal: DealDetail }) {
                 <SelectItem value="false">{payment("unpaid")}</SelectItem>
               </SelectContent>
             </Select>
-          ) : <PaymentStatusBadge isPaid={deal.isPaid} />}
+          ) : <div className="px-2 py-1.5"><PaymentStatusBadge isPaid={deal.isPaid} /></div>}
         </Field>
 
         <Field label={t("ownerLabel")}>
@@ -235,25 +236,23 @@ export function DealFields({ deal }: { deal: DealDetail }) {
                 </div>
               </PopoverContent>
             </Popover>
-          ) : <p className="truncate py-1.5 text-sm">{values.contact.name}</p>}
+          ) : <p className="truncate px-2 py-1.5">{values.contact.name}</p>}
         </Field>
+        {deal.masterEnabled && (
+          <Field label={tDetail("participantMaster")}>
+            <p className="truncate px-2 py-1.5">{deal.master?.name ?? "—"}</p>
+          </Field>
+        )}
+        {textField("deadline", t("deadline"), values.deadline ? new Date(values.deadline).toLocaleDateString(locale, { timeZone: "UTC" }) : "—")}
+        {textField("note", t("noteLabel"), values.note || "—")}
       </div>
-
-      {deal.masterEnabled && (
-        <Field label={tDetail("participantMaster")}>
-          <p className="py-1.5 text-sm">{deal.master?.name ?? "—"}</p>
-        </Field>
-      )}
-      {textField("deadline", t("deadline"), values.deadline ? new Date(values.deadline).toLocaleDateString(locale, { timeZone: "UTC" }) : "—")}
-      {textField("note", t("noteLabel"), values.note || "—")}
-      <div className="grid grid-cols-2 gap-4 border-t pt-3 text-xs text-muted-foreground">
+      <div className="mt-2 border-t pt-2">
         {(["createdAt", "updatedAt"] as const).map((field) => (
-          <div key={field} className="space-y-1">
-            <p>{tDetail(field)}</p>
-            <time dateTime={new Date(deal[field]).toISOString()}>
+          <Field key={field} label={tDetail(field)}>
+            <time className="block px-2" dateTime={new Date(deal[field]).toISOString()}>
               {new Date(deal[field]).toLocaleDateString(locale, { dateStyle: "medium" })}
             </time>
-          </div>
+          </Field>
         ))}
       </div>
       {(canEdit || canMove) && (active !== null || dirty) && (
