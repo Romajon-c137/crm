@@ -8,6 +8,7 @@ import {
   DealStageType,
   DealCardRes,
   UpdateDealBodyType,
+  UpdateDealCardBodyType,
   DealCardSchema,
   AnalyzeDealBodyType,
   AnalyzeDealResType,
@@ -256,7 +257,7 @@ export class DealService {
 
   async getDealById(dealId: string, tenantId: string, user: { userId: string; role: string; tenantId: string }) {
     const deal = await this.dealRepo.findOne(dealId)
-    if (!deal) {
+    if (!deal || deal.tenantId !== tenantId) {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
     }
 
@@ -266,7 +267,112 @@ export class DealService {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found') // 404 to prevent scanning
     }
     const masterEnabled = !!(await this.dealRepo.findMasterPipeline(tenantId))
-    return { ...deal, ...(masterEnabled && { masterEnabled }) }
+    return {
+      ...deal,
+      ...(masterEnabled && { masterEnabled }),
+      canEdit: ability.can('update', subject('Deal', policy?.assignmentSubject(deal) ?? deal)),
+      canMove: ability.can('move', subject('Deal', policy?.assignmentSubject(deal) ?? deal)),
+      canDelete: ability.can('delete', subject('Deal', deal)),
+    }
+  }
+
+  async getHistory(
+    dealId: string,
+    tenantId: string,
+    user: { userId: string; role: string; tenantId: string },
+    cursor?: string,
+  ) {
+    await this.getDealById(dealId, tenantId, user)
+    return this.auditLogsService.getTargetHistory(tenantId, 'DEAL', dealId, cursor)
+  }
+
+  async updateCard(
+    dealId: string,
+    tenantId: string,
+    body: UpdateDealCardBodyType,
+    user: { userId: string; role: string; tenantId: string },
+  ) {
+    const current = await this.dealRepo.findOne(dealId)
+    const ability = await this.caslAbilityFactory.createForUser(user)
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if (!current || current.tenantId !== tenantId || (policy ? !policy.canOpen(current) : ability.cannot('read', subject('Deal', current)))) {
+      throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
+    }
+
+    const { stageId, contactId, ownerId, isPaid, deadline, ...fields } = body
+    const assignment = subject('Deal', policy?.assignmentSubject(current) ?? current)
+    if ((contactId !== undefined || ownerId !== undefined || isPaid !== undefined || deadline !== undefined || Object.keys(fields).length) &&
+        ability.cannot('update', assignment)) {
+      throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
+    }
+    if (isPaid !== undefined && user.role !== ROLE.ADMIN && user.role !== ROLE.MANAGER) {
+      throw new ForbiddenException()
+    }
+    if (deadline !== undefined && current.ownerId !== user.userId && current.masterId !== user.userId &&
+        await this.dealRepo.hasCardDeadline(tenantId)) {
+      throw AppException.forbidden(DealErrorCode.FORBIDDEN_DEADLINE, 'Only assignees can edit the deadline')
+    }
+    const owner = ownerId === undefined ? undefined : await this.dealRepo.findActiveOwner(tenantId, ownerId)
+    if (ownerId !== undefined && (!owner || ability.cannot('update', subject('Deal', current)) ||
+        ability.cannot('update', subject('Deal', { ...current, ownerId })))) {
+      throw AppException.forbidden(DealErrorCode.FORBIDDEN_OWNER_SELF_ONLY, 'You cannot transfer this deal')
+    }
+
+    const requested = stageId === undefined ? undefined : await this.resolveStageTarget(tenantId, { stageId }, { required: true })
+    if (requested && ability.cannot('move', assignment)) {
+      throw AppException.forbidden(DealErrorCode.FORBIDDEN_MOVE, 'You cannot move this deal')
+    }
+    const target = requested && await this.dealRepo.resolveRoutedStage(tenantId, requested.stageId)
+    if (requested && !target) throw invalidStage('Invalid pipeline tunnel route')
+    const move = requested && target ? {
+      requested,
+      target,
+      claim: await this.resolveClaim(tenantId, current.stageId, target.stageId, user.userId),
+    } : undefined
+    if (target && policy && !policy.canRead({ ...current, ...(ownerId !== undefined && { ownerId }), ...target, ...move?.claim?.assignment })) {
+      throw AppException.forbidden(DealErrorCode.FORBIDDEN_MOVE, 'You cannot move this deal to the selected stage')
+    }
+    const finalStage = target ? await this.dealRepo.findStageById(tenantId, target.stageId) : undefined
+    const contact = contactId === undefined ? undefined : await this.contactsRepo.findOne(contactId)
+    if (
+      contactId !== undefined &&
+      (!contact || contact.tenantId !== tenantId || ability.cannot('read', subject('Contact', contact)))
+    ) {
+      throw AppException.notFound(ContactErrorCode.NOT_FOUND, 'Contact not found')
+    }
+
+    const updated = await this.writeDealStage(() =>
+      this.dealRepo.saveCard(
+        current,
+        { ...fields, ownerId, contactId, isPaid, ...(deadline !== undefined && { deadline: deadline ? new Date(deadline) : null }) },
+        async (saved, tx) => {
+          const changes = getChangesDiff(current, saved)
+          if (changes.stageId) {
+            changes.stageId.old ??= current.stage
+            changes.stageName = { old: current.pipelineStage?.name ?? null, new: finalStage?.name ?? null }
+          }
+          if (changes.ownerId && owner && saved.ownerId === ownerId) changes.ownerName = { old: current.owner.name, new: owner.name }
+          if (changes.contactId && contact) changes.contactName = { old: current.contact.name, new: contact.name }
+          if (Object.keys(changes).length > 0) {
+            await this.auditLogsService.logAction(
+              {
+                tenantId,
+                userId: user.userId,
+                action: 'UPDATE',
+                targetType: 'DEAL',
+                targetId: dealId,
+                targetName: saved.title,
+                changes,
+              },
+              tx,
+            )
+          }
+        },
+        move,
+      ),
+    )
+    await this.redisService.invalidateTenantCache(tenantId)
+    return updated
   }
 
   async update(
@@ -397,12 +503,17 @@ export class DealService {
     })
     await this.redisService.invalidateTenantCache(tenantId)
 
-    // Audit format unchanged: the legacy value, so a custom stage logs PROSPECT.
-    const changes = {
+    const changes: AuditLogChanges = {
       stage: { old: oldDeal.stage, new: updated.stage },
-      ...(target.stageId !== updated.stageId && { stageId: { old: oldDeal.stageId, new: updated.stageId } }),
       ...(claim && oldDeal.ownerId !== updated.ownerId && { ownerId: { old: oldDeal.ownerId, new: updated.ownerId } }),
       ...(claim && oldDeal.masterId !== updated.masterId && { masterId: { old: oldDeal.masterId, new: updated.masterId } }),
+    }
+    if (oldDeal.stageId !== target.stageId) {
+      changes.stageId = { old: oldDeal.stageId ?? oldDeal.stage, new: target.stageId }
+      const finalStage = await this.dealRepo.findStageById(tenantId, updated.stageId ?? target.stageId)
+      if (oldDeal.pipelineStage?.name && finalStage?.name) {
+        changes.stageName = { old: oldDeal.pipelineStage.name, new: finalStage.name }
+      }
     }
     await this.auditLogsService.logAction({
       tenantId,
@@ -441,7 +552,7 @@ export class DealService {
     tenantId: string,
     body: { stage?: string | null; stageId?: string | null },
     { required }: { required: boolean },
-  ): Promise<DealStageTarget> {
+  ): Promise<DealStageTarget & { name?: string }> {
     const hasStage = body.stage !== undefined && body.stage !== null
     const hasStageId = body.stageId !== undefined && body.stageId !== null
 
@@ -450,7 +561,7 @@ export class DealService {
     if (hasStageId) {
       const stage = typeof body.stageId === 'string' ? await this.dealRepo.findStageById(tenantId, body.stageId) : null
       if (!stage) throw invalidStage('Invalid stage')
-      return { stageId: stage.id, stage: legacyDealStageFor(stage) }
+      return { stageId: stage.id, stage: legacyDealStageFor(stage), name: stage.name }
     }
 
     if (hasStage) {
@@ -459,7 +570,7 @@ export class DealService {
       // The tenant may have deleted the default stage with this key.
       const found = await this.dealRepo.findStageByLegacyKey(tenantId, stage)
       if (!found) throw invalidStage('Invalid stage')
-      return { stageId: found.id, stage }
+      return { stageId: found.id, stage, name: found.name }
     }
 
     if (required) throw invalidStage('Invalid stage')

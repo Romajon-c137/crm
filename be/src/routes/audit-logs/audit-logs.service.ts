@@ -23,6 +23,10 @@ export class AuditLogsService {
     return this.auditLogsRepository.create(params, tx)
   }
 
+  getTargetHistory(tenantId: string, targetType: string, targetId: string, cursor?: string) {
+    return this.auditLogsRepository.getTargetHistory(tenantId, targetType, targetId, cursor)
+  }
+
   async getLogs(tenantId: string, query: GetAuditLogsQueryType) {
     const limit = query.limit || 20
     const { cursor, action, targetType, userId, search } = query

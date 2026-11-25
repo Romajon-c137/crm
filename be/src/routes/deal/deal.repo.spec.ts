@@ -120,6 +120,7 @@ describe('DealRepository dual write of stage + stageId', () => {
         id: true,
         kind: true,
         legacyKey: true,
+        name: true,
         pipelineId: true,
         outboundTunnel: { select: { targetStageId: true } },
       },

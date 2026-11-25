@@ -1,6 +1,6 @@
 "use client";
-import { useState } from "react";
-import { useTranslations, useLocale } from "next-intl";
+import { useState, type ReactNode } from "react";
+import { useTranslations, useLocale, useNow } from "next-intl";
 import { Phone, Mail, Users, FileText, Clock, Paperclip, X } from "lucide-react";
 import {
   ActivityType,
@@ -8,15 +8,24 @@ import {
   CreateActivityForContactBodyType
 } from "@/lib/validations/activities.scheme";
 import LogActivityForm from "./LogActivityForm";
-import { formatDate } from "@/lib/helper";
+import { formatDate, getInitials } from "@/lib/helper";
 import { useRelativeTime } from "@/lib/format";
 import { useDeleteActivityAttachment } from "@/hooks/useActivities";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { EmployeeAvatarImage } from "@/components/employee-avatar-image";
 import { cn } from "@/lib/utils";
 
 export type ActivityTab = ActivityType;
 
+export type TimelineEvent = { id: string; date: string | Date; marker: ReactNode; content: ReactNode };
+
 interface ActivityTimelineProps {
   activities: ActivityItem[];
+  events?: TimelineEvent[];
+  historyFooter?: ReactNode;
+  heading?: string;
+  composerLabel?: string;
+  tools?: ReactNode;
   onSubmitActivity: (
     data: CreateActivityForContactBodyType,
     file: File | null,
@@ -55,6 +64,11 @@ const TYPE_CONFIG: Record<
 
 export default function ActivityTimeline({
   activities,
+  events,
+  historyFooter,
+  heading,
+  composerLabel,
+  tools,
   onSubmitActivity,
   isPendingSubmit,
   entityType = "contact",
@@ -65,78 +79,109 @@ export default function ActivityTimeline({
   const tAttachment = useTranslations("activities.attachment");
   const locale = useLocale();
   const relativeTime = useRelativeTime();
+  const now = useNow({ updateInterval: 60_000 });
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const deleteAttachment = useDeleteActivityAttachment();
 
   const toggleExpand = (id: string) =>
     setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
 
+  const entries = activities.map((activity) => ({ kind: "activity" as const, activity, date: activity.date }));
+  const timeline = events
+    ? [...entries, ...events.map((event) => ({ kind: "event" as const, event, date: event.date }))]
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    : entries;
+
+  const composer = <LogActivityForm
+    onSubmit={onSubmitActivity}
+    isPending={isPendingSubmit}
+    entityType={entityType}
+  />;
+
   return (
     <div className={cn("flex-1 flex flex-col overflow-y-auto bg-[#F8F8F7] dark:bg-background max-md:min-w-0", className)}>
-      {/* ── Log activity form ── */}
-      <LogActivityForm
-        onSubmit={onSubmitActivity}
-        isPending={isPendingSubmit}
-        entityType={entityType}
-      />
-
-      {/* Timeline label */}
-      <p
-        className="px-6 pt-5 pb-2 text-muted-foreground uppercase max-md:px-3"
-        style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em" }}
-      >
-        {t("history")}
-      </p>
+      {heading && <h2 className="px-6 pt-5 text-base font-semibold max-md:px-3">{heading}</h2>}
+      {composerLabel ? (
+        <details className="mt-2">
+          <summary className="mx-6 cursor-pointer rounded-md px-2 py-2 text-sm text-primary hover:bg-muted max-md:mx-3">
+            {composerLabel}
+          </summary>
+          {composer}
+        </details>
+      ) : composer}
+      {tools}
+      {!heading && (
+        <p className="px-6 pt-5 pb-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase max-md:px-3">
+          {t("history")}
+        </p>
+      )}
 
       {/* Timeline items */}
-      <div className="px-6 pb-6 flex flex-col gap-0 relative max-md:px-3">
-        {activities.map((item, index) => {
+      <div className={cn("px-6 pb-6 flex flex-col gap-0 relative max-md:px-3", heading && "pt-4")}>
+        {timeline.map((entry, index) => {
+          const hasNext = index < timeline.length - 1;
+          const connector = hasNext && <div aria-hidden="true" className="absolute bottom-0 left-4 top-7 w-px bg-border" />;
+          if (entry.kind === "event") {
+            return (
+              <div key={`event-${entry.event.id}`} className="relative flex gap-3">
+                {connector}
+                <div className="relative z-10 mt-0.5 size-8 shrink-0">{entry.event.marker}</div>
+                <div className="mb-3 min-w-0 flex-1 rounded-[10px] border border-border bg-background px-3.5 py-3">
+                  {entry.event.content}
+                </div>
+              </div>
+            );
+          }
+          const item = entry.activity;
           const config = TYPE_CONFIG[item.type];
           const Icon = config.icon;
-          const isLast = index === activities.length - 1;
           const isExpanded = expanded[item.id];
+          const note = item.note ?? "";
           const bodyPreview =
-            item.note.length > 100 && !isExpanded
-              ? item.note.slice(0, 100) + "…"
-              : item.note;
-          const isFuture = item.date ? new Date(item.date).getTime() > Date.now() : false;
+            note.length > 100 && !isExpanded
+              ? note.slice(0, 100) + "…"
+              : note;
+          const isFuture = item.date ? new Date(item.date).getTime() > now.getTime() : false;
 
           return (
             <div key={item.id} className="flex gap-3 relative">
-              {/* Connector line */}
-              {!isLast && (
-                <div className="absolute left-4 top-8 bottom-0 w-px bg-border z-0" />
+              {connector}
+              {entityType === "deal" && item.user ? (
+                <Avatar className="z-10 mt-0.5 size-8 shrink-0 border bg-background">
+                  <EmployeeAvatarImage userId={item.user.id} initialUrl={item.user.avatarUrl} />
+                  <AvatarFallback className="text-[10px]">{getInitials(item.user.name)}</AvatarFallback>
+                </Avatar>
+              ) : (
+                <div
+                  className="z-10 mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border border-border"
+                  style={{ background: config.iconBg }}
+                >
+                  <Icon size={14} color={config.iconColor} strokeWidth={2} />
+                </div>
               )}
-
-              {/* Icon */}
-              <div
-                className="shrink-0 size-8 rounded-full border border-border flex items-center justify-center z-10 mt-0.5"
-                style={{ background: config.iconBg }}
-              >
-                <Icon size={14} color={config.iconColor} strokeWidth={2} />
-              </div>
 
               {/* Content card */}
               <div className="flex-1 bg-background rounded-[10px] border border-border px-3.5 py-3 mb-3 max-md:min-w-0">
                 {/* Card header */}
-                <div className="flex items-start justify-between mb-1.5">
+                <div className="mb-1.5 flex flex-wrap items-start justify-between gap-x-2">
                   <div>
                     <p
                       className="text-foreground"
                       style={{ fontSize: 13, fontWeight: 500, marginBottom: 2 }}
                     >
-                      {item.title}
+                      {item.title || tType(item.type.toLowerCase() as Lowercase<ActivityType>)}
                     </p>
                     <div
                       className="flex items-center gap-1 text-muted-foreground"
                       style={{ fontSize: 11 }}
                     >
+                      {entityType === "deal" && item.user?.name && <span>{item.user.name} ·</span>}
                       <Clock size={10} />
-                      {isFuture ? formatDate(item.date, locale) : relativeTime(item.date)}
+                      {isFuture || entityType === "deal" ? formatDate(item.date, locale) : relativeTime(item.date)}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {item.date && (
+                    {item.date && entityType !== "deal" && (
                       <span
                         className="px-2 py-0.5 rounded-full border"
                         style={{
@@ -170,12 +215,12 @@ export default function ActivityTimeline({
                   style={{
                     fontSize: 12,
                     lineHeight: 1.65,
-                    marginBottom: item.note.length > 100 ? 4 : 0,
+                    marginBottom: note.length > 100 ? 4 : 0,
                   }}
                 >
                   {bodyPreview}
                 </p>
-                {item.note.length > 100 && (
+                {note.length > 100 && (
                   <button
                     onClick={() => toggleExpand(item.id)}
                     className="text-primary bg-transparent border-0 cursor-pointer p-0 max-md:min-h-10"
@@ -213,6 +258,7 @@ export default function ActivityTimeline({
             </div>
           );
         })}
+        {historyFooter}
       </div>
     </div>
   );

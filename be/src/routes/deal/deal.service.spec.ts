@@ -522,7 +522,7 @@ describe('DealService writes deals into pipeline stages', () => {
       expect(updated).toMatchObject({ stage: 'CLOSED_WON', stageId: 's-won' })
     })
 
-    it('legacy { stage } works as before and keeps the audit format', async () => {
+    it('legacy { stage } works as before and records the stage identifiers', async () => {
       const updated = await service.updateDealStage('deal-1', TENANT, { stage: 'PROPOSAL' }, ADMIN)
 
       expect(db.deal.update).toHaveBeenCalledWith({
@@ -531,7 +531,9 @@ describe('DealService writes deals into pipeline stages', () => {
       })
       expect(updated).toMatchObject({ stage: 'PROPOSAL', stageId: 's-proposal' })
       expect(auditLogsService.logAction).toHaveBeenCalledWith(
-        expect.objectContaining({ changes: { stage: { old: 'QUALIFIED', new: 'PROPOSAL' } } }),
+        expect.objectContaining({
+          changes: { stage: { old: 'QUALIFIED', new: 'PROPOSAL' }, stageId: { old: 's-qualified', new: 's-proposal' } },
+        }),
       )
       expect(redisService.invalidateTenantCache).toHaveBeenCalledWith(TENANT)
     })
@@ -650,7 +652,7 @@ describe('DealService writes deals into pipeline stages', () => {
       ['s-custom', 'PROSPECT'],
       ['s-proposal', 'PROPOSAL'],
       ['s-prospect', 'PROSPECT'],
-    ])('{ stageId: %s } writes stage %s and logs it in the old audit format', async (stageId, legacy) => {
+    ])('{ stageId: %s } writes stage %s and records the stage identifiers', async (stageId, legacy) => {
       await service.updateDealStage('deal-1', TENANT, { stageId }, ADMIN)
 
       expect(db.deal.update).toHaveBeenCalledWith({
@@ -658,7 +660,10 @@ describe('DealService writes deals into pipeline stages', () => {
         data: { stage: legacy, stageId },
       })
       expect(auditLogsService.logAction).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'UPDATE', changes: { stage: { old: 'QUALIFIED', new: legacy } } }),
+        expect.objectContaining({
+          action: 'UPDATE',
+          changes: { stage: { old: 'QUALIFIED', new: legacy }, stageId: { old: 's-qualified', new: stageId } },
+        }),
       )
       expect(redisService.invalidateTenantCache).toHaveBeenCalledWith(TENANT)
     })
@@ -1056,5 +1061,83 @@ describe('deal responses', () => {
       owner: { id: 'u1', name: 'U' },
     })
     expect(parsed).not.toHaveProperty('stageId')
+  })
+})
+
+describe('DealService card edits and history', () => {
+  const current = DEALS[0]
+  const dealRepo = {
+    findOne: jest.fn().mockResolvedValue(current),
+    findStageById: jest.fn(),
+    resolveRoutedStage: jest.fn(),
+    isFirstOpenStage: jest.fn().mockResolvedValue(false),
+    saveCard: jest.fn(),
+  }
+  const auditLogs = { getTargetHistory: jest.fn() }
+  const ability = { createForUser: jest.fn(), getPipelineVisibility: jest.fn().mockResolvedValue(null) }
+  const redis = { invalidateTenantCache: jest.fn() }
+  const service = new DealService(
+    dealRepo as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    redis as never,
+    auditLogs as never,
+    ability as never,
+    {} as never,
+  )
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ability.createForUser.mockResolvedValue(adminAbility())
+  })
+
+  it('passes fields, stage and payment to one write after resolving the stage', async () => {
+    dealRepo.findStageById.mockResolvedValue({ id: 'custom', kind: 'OPEN', legacyKey: null })
+    dealRepo.resolveRoutedStage.mockResolvedValue({ stageId: 'custom', stage: 'PROSPECT' })
+    dealRepo.saveCard.mockResolvedValue({ ...current, title: 'Renamed' })
+
+    await service.updateCard(current.id, TENANT, { title: 'Renamed', stageId: 'custom', isPaid: true }, ADMIN)
+
+    expect(dealRepo.saveCard).toHaveBeenCalledWith(
+      current,
+      expect.objectContaining({ title: 'Renamed', isPaid: true }),
+      expect.any(Function),
+      expect.objectContaining({ target: { stageId: 'custom', stage: 'PROSPECT' } }),
+    )
+  })
+
+  it('checks pipeline visibility before writing a card', async () => {
+    ability.getPipelineVisibility.mockResolvedValueOnce({ canOpen: () => false })
+    await expect(service.updateCard(current.id, TENANT, { title: 'Renamed' }, ADMIN)).rejects.toMatchObject({
+      status: HttpStatus.NOT_FOUND,
+    })
+    expect(dealRepo.saveCard).not.toHaveBeenCalled()
+  })
+
+  it('requires move permission for a stage change even when general edits are permitted', async () => {
+    const { can, build } = new AbilityBuilder(createMongoAbility)
+    can('read', 'Deal')
+    can('update', 'Deal')
+    ability.createForUser.mockResolvedValueOnce(build())
+    dealRepo.findStageById.mockResolvedValueOnce({ id: 'custom', kind: 'OPEN', legacyKey: null })
+
+    await expect(service.updateCard(current.id, TENANT, { stageId: 'custom' }, ADMIN)).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+    })
+    expect(dealRepo.saveCard).not.toHaveBeenCalled()
+  })
+
+  it('rejects payment changes from other roles even when they can update the deal', async () => {
+    await expect(service.updateCard(current.id, TENANT, { isPaid: true }, SALES_REP)).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+    })
+    expect(dealRepo.saveCard).not.toHaveBeenCalled()
+  })
+
+  it('checks visibility before reading the audit log', async () => {
+    ability.createForUser.mockResolvedValue(noDealAbility())
+    await expect(service.getHistory(current.id, TENANT, ADMIN)).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND })
+    expect(auditLogs.getTargetHistory).not.toHaveBeenCalled()
   })
 })

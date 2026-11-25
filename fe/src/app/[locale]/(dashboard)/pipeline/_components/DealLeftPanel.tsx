@@ -1,22 +1,19 @@
 import { useState, useRef } from "react";
-import { useTranslations, useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Calendar,
   Phone,
   Mail,
-  User,
   Building2,
   MapPin,
   Plus,
   ChevronRight,
   Edit2,
-  TrendingUp,
   CheckCircle2,
   Trash2,
   UserCircle2,
 } from "lucide-react";
-import Link from "next/link";
-import { EmployeeAvatarImage } from "@/components/employee-avatar-image";
+import { Link } from "@/i18n/navigation";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,16 +24,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { StageBadge } from "@/components/ui/StageBadge";
-import { PaymentStatusBadge } from "@/components/ui/PaymentStatusBadge";
-import { ArchivedBadge } from "@/components/ui/ArchivedBadge";
-import { isDealArchived } from "@/lib/dealArchive";
 import { cn } from "@/lib/utils";
 import { DealDetail } from "./types";
 import { Task } from "./types";
-import {  formatCurrency, formatDate, getInitials } from "@/lib/helper";
+import { getInitials } from "@/lib/helper";
 import { useQueryClient } from "@tanstack/react-query";
-import { dealKeys, useUpdateDealPaymentStatus } from "@/hooks/useDeals";
+import { dealKeys } from "@/hooks/useDeals";
 import { dealsService } from "@/services/deals.service";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -45,7 +38,7 @@ import { format } from "date-fns";
 import { fromDateOnly, toDateOnly } from "@/lib/dateOnly";
 import { useMe } from "@/hooks/useAuth";
 import { useGetUsers } from "@/hooks/useUsers";
-import { usePipelineStages, useStageLabel } from "@/hooks/usePipelineStages";
+import { DealFields } from "./DealFields";
 import { DealQuickActions } from "./DealQuickActions";
 import { buildTelHref } from "@/lib/dealQuickActions";
 
@@ -53,18 +46,14 @@ const UNASSIGNED = "__unassigned__";
 
 type DealLeftPanelProps = {
   deal: DealDetail;
-  onEdit: () => void;
   className?: string;
 };
 
 // ── Component ───────────────────────────────────────────────────────────────
-export function DealLeftPanel({ deal, onEdit, className }: DealLeftPanelProps) {
+export function DealLeftPanel({ deal, className }: DealLeftPanelProps) {
   const t = useTranslations("pipeline.leftPanel");
-  const tForm = useTranslations("pipeline.form");
-  const tCommon = useTranslations("common");
-  const stageLabel = useStageLabel();
-  const { stages, getDealStage } = usePipelineStages(undefined, deal.stageId ?? undefined);
   const locale = useLocale();
+  const tCommon = useTranslations("common");
   const [tasks, setTasks]         = useState<Task[]>(deal?.tasks || []);
   const [prevDealTasks, setPrevDealTasks] = useState(deal?.tasks);
   const [addingTask, setAddingTask] = useState(false);
@@ -81,15 +70,10 @@ export function DealLeftPanel({ deal, onEdit, className }: DealLeftPanelProps) {
   const queryClient = useQueryClient();
 
   const { data: me } = useMe();
+  const canEdit = deal.canEdit === true;
   const canAssign = me?.role === "ADMIN" || me?.role === "MANAGER";
   const usersQuery = useGetUsers();
   const users = usersQuery.data ?? [];
-  const updatePaymentStatus = useUpdateDealPaymentStatus(deal.id);
-  // Payment badge and the phone quick action: only ADMIN and MANAGER
-  const togglePaid = canAssign
-    ? () => updatePaymentStatus.mutate({ isPaid: !deal.isPaid })
-    : undefined;
-
   // Adjust local task state during render when the deal's tasks change
   // (official React "adjusting state during render" pattern — no effect needed).
   if (deal?.tasks !== prevDealTasks) {
@@ -201,205 +185,15 @@ export function DealLeftPanel({ deal, onEdit, className }: DealLeftPanelProps) {
     }
   };
 
-  // Progress bar: open stages by order, then Won, then Lost
-  const progressStages = [
-    ...stages.filter((s) => s.kind === "OPEN"),
-    ...stages.filter((s) => s.kind === "WON"),
-    ...stages.filter((s) => s.kind === "LOST"),
-  ];
-  const currentStageId = getDealStage(deal)?.id;
-  const currentStageIdx = progressStages.findIndex(
-    (s) => s.id === currentStageId
-  );
   const pendingCount = tasks.filter((t) => !t.done).length;
   const doneCount    = tasks.filter((t) =>  t.done).length;
   const contactTelHref = buildTelHref(deal.contact.phone);
 
   return (
-    <div className={cn("w-[40%] min-w-[320px] shrink-0 flex flex-col border-r border-border bg-background overflow-y-auto max-md:w-full max-md:min-w-0 max-md:border-r-0", className)}>
+    <div className={cn("w-[45%] min-w-[335px] max-w-[600px] pb-20 max-md:max-w-none shrink-0 flex flex-col border-r border-border bg-background overflow-y-auto max-md:w-full max-md:min-w-0 max-md:border-r-0", className)}>
 
-      <DealQuickActions
-        deal={deal}
-        onTogglePaid={togglePaid}
-        paidPending={updatePaymentStatus.isPending}
-      />
-
-      {/* ── Deal header ──────────────────────────────────────────────── */}
-      <div className="px-5 pt-5 pb-5 border-b border-border">
-
-        {/* Stage badge + payment status + edit */}
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-1.5">
-            <StageBadge stageId={deal.stageId} legacyStage={deal.stage} />
-            <PaymentStatusBadge
-              isPaid={deal.isPaid}
-              disabled={updatePaymentStatus.isPending}
-              onToggle={togglePaid}
-            />
-            {isDealArchived(deal) && <ArchivedBadge />}
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 gap-1 px-2 text-muted-foreground hover:text-foreground -mr-1 max-md:h-10"
-            style={{ fontSize: 12 }}
-            onClick={onEdit}
-          >
-            <Edit2 size={11} />
-            {t("edit")}
-          </Button>
-        </div>
-
-        {/* Title */}
-        <h2
-          className="text-foreground mb-4"
-          style={{ fontSize: 18, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.25 }}
-        >
-          {deal.title}
-        </h2>
-
-        {/* 2 × 2 metric grid */}
-        <div className="grid grid-cols-2 gap-2.5 mb-4">
-          {/* Value (full row on phones so the amount is not cut) */}
-          <div className="bg-[#F8F8F7] dark:bg-card rounded-[10px] border border-border px-3 py-2.5 max-md:col-span-2">
-            <p className="flex items-center gap-1 text-muted-foreground mb-1" style={{ fontSize: 11 }}>
-              <TrendingUp size={10} strokeWidth={1.8} />
-              {t("dealValue")}
-            </p>
-            <p className="text-foreground max-md:break-words" style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1 }}>
-              {formatCurrency(deal.value)}
-            </p>
-          </div>
-
-          {/* Close date */}
-          <div className="bg-[#F8F8F7] dark:bg-card rounded-[10px] border border-border px-3 py-2.5">
-            <p className="flex items-center gap-1 text-muted-foreground mb-1" style={{ fontSize: 11 }}>
-              <Calendar size={10} strokeWidth={1.8} />
-              {t("expectedCloseDate")}
-            </p>
-            <p className="text-foreground" style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.35 }}>
-              {formatDate(deal.closeDate, locale)}
-            </p>
-          </div>
-
-          {/* Probability */}
-          {/* <div className="bg-[#F8F8F7] rounded-[10px] border border-border px-3 py-2.5">
-            <p className="flex items-center gap-1 text-muted-foreground mb-1.5" style={{ fontSize: 11 }}>
-              <Target size={10} strokeWidth={1.8} />
-              {t("probability")}
-            </p>
-            <div className="flex items-center gap-2">
-              <p className="text-foreground shrink-0" style={{ fontSize: 14, fontWeight: 600, lineHeight: 1 }}>
-                {deal.probability}%
-              </p>
-              <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
-                <div
-                  className="h-full rounded-full transition-all duration-700"
-                  style={{
-                    width: `${deal.probability}%`,
-                    background: deal.probability >= 70 ? "#534AB7" : deal.probability >= 40 ? "#f97316" : "#ef4444",
-                  }}
-                />
-              </div>
-            </div>
-          </div> */}
-
-          {/* Owner */}
-          <div className="bg-[#F8F8F7] dark:bg-card rounded-[10px] border border-border px-3 py-2.5">
-            <p className="flex items-center gap-1 text-muted-foreground mb-1.5" style={{ fontSize: 11 }}>
-              <User size={10} strokeWidth={1.8} />
-              {t("owner")}
-            </p>
-            <div className="flex items-center gap-1.5">
-              <Avatar className="size-5 shrink-0">
-                <EmployeeAvatarImage userId={deal.owner.id} />
-                <AvatarFallback
-                  className="border-0"
-                >
-                  {getInitials(deal.owner.name)}
-                </AvatarFallback>
-              </Avatar>
-              <div className="min-w-0">
-                <p className="text-foreground truncate" style={{ fontSize: 12, fontWeight: 500, lineHeight: 1 }}>
-                  {deal.owner.name}
-                </p>
-                <p className="text-muted-foreground truncate" style={{ fontSize: 10, marginTop: 2 }}>
-                  {deal.owner.name}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {deal.masterEnabled && (
-          <div className="rounded-[10px] border border-border bg-muted/30 px-3 py-2.5">
-            <p className="mb-1 text-xs text-muted-foreground">{t("master")}</p>
-            <p className="truncate text-sm font-medium">{deal.master?.name ?? "—"}</p>
-          </div>
-        )}
-
-        <div className="rounded-lg border border-border px-3 py-2.5">
-          <p className="mb-1 text-xs text-muted-foreground">{tForm("customFields")}</p>
-          <dl className="flex items-center justify-between gap-2 text-sm">
-            <dt>{tForm("deadline")}</dt>
-            <dd>{deal.deadline
-              ? <time dateTime={deal.deadline}>{deal.deadline.split("-").reverse().join(".")}</time>
-              : "—"}</dd>
-          </dl>
-        </div>
-
-        {/* Pipeline stage progress */}
-        <div>
-          <div className="flex gap-1 mb-1.5">
-            {progressStages.map((s, i) => {
-              const isPast   = i < currentStageIdx;
-              const isActive = i === currentStageIdx;
-              return (
-                <div
-                  key={s.id}
-                  className="h-1 flex-1 rounded-full transition-all"
-                  style={{
-                    background: isPast
-                      ? "var(--primary)"
-                      : isActive
-                      ? "#9B94E3"
-                      : "var(--border)",
-                  }}
-                />
-              );
-            })}
-          </div>
-          <div className="flex max-md:hidden">
-            {progressStages.map((s, i) => {
-              const isActive = i === currentStageIdx;
-              const isPast   = i < currentStageIdx;
-              return (
-                <div key={s.id} className="flex-1 text-center">
-                  <span
-                    className={cn(
-                      isPast || isActive ? "text-primary" : "text-muted-foreground/60"
-                    )}
-                    style={{ fontSize: 10, fontWeight: isActive ? 600 : 400 }}
-                  >
-                    {stageLabel(s)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-          {/* Phones: the current stage and its position only */}
-          {currentStageIdx >= 0 && (
-            <div className="md:hidden flex items-center justify-between gap-2" style={{ fontSize: 11 }}>
-              <span className="text-primary truncate" style={{ fontWeight: 600 }}>
-                {stageLabel(progressStages[currentStageIdx])}
-              </span>
-              <span className="text-muted-foreground shrink-0">
-                {t("stageProgress", { current: currentStageIdx + 1, total: progressStages.length })}
-              </span>
-            </div>
-          )}
-        </div>
-      </div>
+      <DealFields deal={deal} />
+      <DealQuickActions deal={deal} />
 
       {/* ── Contact card ─────────────────────────────────────────────── */}
       <div className="px-5 py-4 border-b border-border">
@@ -441,14 +235,14 @@ export function DealLeftPanel({ deal, onEdit, className }: DealLeftPanelProps) {
             </p>
             <div className="flex items-center gap-1.5 text-muted-foreground" style={{ fontSize: 12 }}>
               <Building2 size={11} strokeWidth={1.7} />
-              {deal.contact.name} · {deal.contact.company}
+              {[deal.contact.company, deal.contact.position].filter(Boolean).join(" · ")}
             </div>
           </div>
         </div>
 
         {/* Email + phone */}
         <div className="space-y-1.5">
-          <a
+          {deal.contact.email && <a
             href={`mailto:${deal.contact.email}`}
             className="flex items-center gap-2.5 group max-md:min-h-10"
             style={{ textDecoration: "none" }}
@@ -462,7 +256,7 @@ export function DealLeftPanel({ deal, onEdit, className }: DealLeftPanelProps) {
             >
               {deal.contact.email}
             </span>
-          </a>
+          </a>}
           {contactTelHref && (
             <a
               href={contactTelHref}
@@ -513,7 +307,7 @@ export function DealLeftPanel({ deal, onEdit, className }: DealLeftPanelProps) {
               </span>
             )}
           </div>
-          <Button
+          {canEdit && <Button
             variant="ghost"
             size="sm"
             onClick={() => {
@@ -525,13 +319,13 @@ export function DealLeftPanel({ deal, onEdit, className }: DealLeftPanelProps) {
           >
             <Plus size={11} />
             {t("addTask")}
-          </Button>
+          </Button>}
         </div>
 
         {/* Task rows */}
         <div className="space-y-1.5">
           {tasks.map((task) => {
-            const isEditing = editingTaskId === task.id;
+            const isEditing = canEdit && editingTaskId === task.id;
 
             if (isEditing) {
               return (
@@ -619,9 +413,10 @@ export function DealLeftPanel({ deal, onEdit, className }: DealLeftPanelProps) {
             return (
               <div
                 key={task.id}
-                onClick={() => toggle(task.id)}
+                onClick={canEdit ? () => toggle(task.id) : undefined}
                 className={cn(
-                  "flex items-start gap-2.5 px-3 py-2.5 rounded-lg border cursor-pointer transition-all select-none group max-md:min-h-11",
+                  "flex items-start gap-2.5 px-3 py-2.5 rounded-lg border transition-all select-none group max-md:min-h-11",
+                  canEdit && "cursor-pointer",
                   task.done
                     ? "border-green-100 dark:border-green-950/60 bg-green-50/60 dark:bg-green-950/20"
                     : "border-border bg-background hover:bg-muted/20"
@@ -629,6 +424,7 @@ export function DealLeftPanel({ deal, onEdit, className }: DealLeftPanelProps) {
               >
                 <Checkbox
                   checked={task.done}
+                  disabled={!canEdit}
                   onCheckedChange={() => toggle(task.id)}
                   className="mt-0.5 shrink-0 outline-1 border-2 border-border cursor-pointer hover:border-primary "
                   onClick={(e) => e.stopPropagation()}
@@ -659,7 +455,7 @@ export function DealLeftPanel({ deal, onEdit, className }: DealLeftPanelProps) {
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity max-md:opacity-100 max-md:-my-1.5">
+                {canEdit && <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity max-md:opacity-100 max-md:-my-1.5">
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -681,13 +477,13 @@ export function DealLeftPanel({ deal, onEdit, className }: DealLeftPanelProps) {
                   >
                     <Trash2 size={12} />
                   </button>
-                </div>
+                </div>}
               </div>
             );
           })}
 
           {/* Inline new task input */}
-          {addingTask && (
+          {canEdit && addingTask && (
             <div className="flex flex-col gap-2 p-3 rounded-lg border border-primary/40 bg-secondary/10">
               <input
                 ref={inputRef}

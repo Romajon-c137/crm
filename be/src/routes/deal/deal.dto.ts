@@ -5,6 +5,8 @@ import {
   UpdateDealStageBodySchema,
   UpdateDealPaymentStatusBodySchema,
   UpdateDealBodySchema,
+  UpdateDealCardBodySchema,
+  GetDealHistoryQuerySchema,
   GetDealResSchema,
   GetDealsPipelineResSchema,
   GetDealsBoardResSchema,
@@ -36,3 +38,6 @@ export class ArchiveDealsResDto extends createZodDto(ArchiveDealsResSchema) {}
 
 export class AnalyzeDealBodyDto extends createZodDto(AnalyzeDealBodySchema) {}
 export class AnalyzeDealResDto extends createZodDto(AnalyzeDealResSchema) {}
+
+export class UpdateDealCardBodyDto extends createZodDto(UpdateDealCardBodySchema) {}
+export class GetDealHistoryQueryDto extends createZodDto(GetDealHistoryQuerySchema) {}

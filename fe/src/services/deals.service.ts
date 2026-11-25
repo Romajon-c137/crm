@@ -2,6 +2,8 @@ import { axiosInstance } from "@/lib/api";
 import {
   CreateDealBodyType,
   UpdateDealBodyType,
+  UpdateDealCardBody,
+  DealHistoryPage,
   UpdateDealStageBodyType,
   UpdateDealPaymentStatusBodyType,
   DealCard,
@@ -24,6 +26,16 @@ export const dealsService = {
 
   getById: async (id: string): Promise<DealDetail> => {
     const res = await axiosInstance.get(`deals/${id}`);
+    return res.data;
+  },
+
+  getHistory: async (id: string, cursor?: string): Promise<DealHistoryPage> => {
+    const res = await axiosInstance.get(`deals/${id}/history`, { params: { cursor } });
+    return res.data;
+  },
+
+  updateCard: async (id: string, data: UpdateDealCardBody): Promise<DealCard> => {
+    const res = await axiosInstance.patch(`deals/${id}/card`, data);
     return res.data;
   },
 
@@ -79,12 +91,12 @@ export const dealsService = {
     title: string,
     dueDate?: string | null,
     assigneeId?: string | null,
-  ): Promise<any> => {
+  ): Promise<unknown> => {
     const res = await axiosInstance.post(`deals/${dealId}/tasks`, { title, dueDate, assigneeId });
     return res.data;
   },
 
-  createTasksBulk: async (dealId: string, tasks: Array<{ title: string; dueDate?: string | null }>): Promise<any> => {
+  createTasksBulk: async (dealId: string, tasks: Array<{ title: string; dueDate?: string | null }>): Promise<unknown> => {
     const res = await axiosInstance.post(`deals/${dealId}/tasks/bulk`, { tasks });
     return res.data;
   },
@@ -93,12 +105,12 @@ export const dealsService = {
     dealId: string,
     taskId: string,
     data: { title?: string; done?: boolean; dueDate?: string | null; assigneeId?: string | null },
-  ): Promise<any> => {
+  ): Promise<unknown> => {
     const res = await axiosInstance.patch(`deals/${dealId}/tasks/${taskId}`, data);
     return res.data;
   },
 
-  deleteTask: async (dealId: string, taskId: string): Promise<any> => {
+  deleteTask: async (dealId: string, taskId: string): Promise<unknown> => {
     const res = await axiosInstance.delete(`deals/${dealId}/tasks/${taskId}`);
     return res.data;
   },

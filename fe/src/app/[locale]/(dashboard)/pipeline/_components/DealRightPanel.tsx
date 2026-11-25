@@ -1,16 +1,63 @@
 import { DealAiAnalyzer } from "./DealAiAnalyzer";
-import ActivityTimeline from "@/components/activities/ActivityTimeline";
-import { ActivityItem, CreateActivityForContactBodyType } from "@/lib/validations/activities.scheme";
-import { useCreateDealActivity, useUploadActivityAttachment } from "@/hooks/useActivities";
+import ActivityTimeline, { type TimelineEvent } from "@/components/activities/ActivityTimeline";
+import { CreateActivityForContactBodyType } from "@/lib/validations/activities.scheme";
+import { useCreateDealActivity, useDealActivities, useUploadActivityAttachment } from "@/hooks/useActivities";
+import { useTranslations } from "next-intl";
+import { useDealHistory } from "@/hooks/useDeals";
+import { Button } from "@/components/ui/button";
+import { DealHistoryEvent, DealHistoryMarker } from "./DealHistoryEvent";
+import type { DealDetail } from "./types";
+import type { DealHistoryEntry } from "@/lib/validations/deals.schema";
 import { cn } from "@/lib/utils";
 
 interface DealRightPanelProps {
-  dealId: string;
-  activities: ActivityItem[];
+  deal: DealDetail;
   className?: string;
 }
 
-export function DealRightPanel({ dealId, activities, className }: DealRightPanelProps) {
+export function DealRightPanel({ deal, className }: DealRightPanelProps) {
+  const dealId = deal.id;
+  const t = useTranslations("pipeline.card");
+  const common = useTranslations("common");
+  const pipeline = useTranslations("pipeline");
+  const history = useDealHistory(dealId);
+  const activities = useDealActivities(dealId);
+  const entries = history.data?.pages.flatMap((page) => page.entries) ?? [];
+  if (!entries.some((entry) => entry.action === "CREATE")) {
+    const creation: DealHistoryEntry = {
+      id: `creation-${dealId}`, action: "CREATE", createdAt: new Date(deal.createdAt).toISOString(),
+      changes: {}, user: null,
+    };
+    entries.push(creation);
+  }
+  const events: TimelineEvent[] = entries.map((entry) => ({
+    id: entry.id,
+    date: entry.createdAt,
+    marker: <DealHistoryMarker entry={entry} />,
+    content: <DealHistoryEvent entry={entry} />,
+  }));
+
+  const retryHistory = () => {
+    if (history.isFetchNextPageError) void history.fetchNextPage();
+    else if (history.isError) void history.refetch();
+    if (activities.isError) void activities.refetch();
+  };
+  const historyFooter = (
+    <>
+      {(history.isPending || activities.isPending) && <p className="py-2 text-sm text-muted-foreground">{common("loading")}</p>}
+      {(history.isError || activities.isError) && (
+        <div role="status" className="flex flex-wrap items-center gap-2 py-2 text-sm text-muted-foreground">
+          {t("history.loadError")}
+          <Button size="sm" variant="outline" onClick={retryHistory} disabled={history.isFetching || activities.isFetching}>{t("retry")}</Button>
+        </div>
+      )}
+      {history.hasNextPage && !history.isError && (
+        <Button type="button" variant="outline" size="sm" className="self-start" disabled={history.isFetching} onClick={() => history.fetchNextPage()}>
+          {t("loadMore")}
+        </Button>
+      )}
+    </>
+  );
   const createActivity = useCreateDealActivity(dealId);
   const uploadAttachment = useUploadActivityAttachment();
 
@@ -30,19 +77,25 @@ export function DealRightPanel({ dealId, activities, className }: DealRightPanel
   };
 
   return (
-    <div className={cn("flex-1 flex flex-col overflow-y-auto bg-[#F8F8F7] dark:bg-background max-md:min-w-0", className)}>
-      {/* AI Analyzer */}
-      <DealAiAnalyzer dealId={dealId} />
-
-      {/* Activity Timeline */}
-      <div className="border-t border-border mt-2 flex flex-col flex-1">
-        <ActivityTimeline
-          activities={activities}
-          onSubmitActivity={handleSubmitActivity}
-          isPendingSubmit={createActivity.isPending}
-          entityType="deal"
-        />
-      </div>
+    <div className={cn("min-w-0 flex-1 flex flex-col overflow-y-auto bg-[#F8F8F7] dark:bg-background max-md:min-w-0", className)}>
+      <ActivityTimeline
+        activities={activities.data ?? []}
+        events={events}
+        historyFooter={historyFooter}
+        heading={t("timeline")}
+        composerLabel={pipeline("detail.addActivity")}
+        tools={
+          <details>
+            <summary className="mx-6 cursor-pointer rounded-md px-2 py-2 text-sm text-primary hover:bg-muted max-md:mx-3">
+              {pipeline("ai.cardTitle")}
+            </summary>
+            <DealAiAnalyzer dealId={dealId} />
+          </details>
+        }
+        onSubmitActivity={handleSubmitActivity}
+        isPendingSubmit={createActivity.isPending}
+        entityType="deal"
+      />
     </div>
   );
 }

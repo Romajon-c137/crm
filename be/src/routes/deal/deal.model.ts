@@ -92,6 +92,18 @@ export const UpdateDealBodySchema = z
   .strict()
   .refine((data) => Object.keys(data).length > 0, { message: ValidationErrorCode.AT_LEAST_ONE_FIELD })
 
+export const UpdateDealCardBodySchema = UpdateDealBodySchema.safeExtend({
+  title: z.string().trim().min(1).max(200).optional(),
+  ownerId: z.string().min(1).optional(),
+  contactId: z.string().min(1).optional(),
+  stageId: z.string().min(1).optional(),
+  isPaid: z.boolean().optional(),
+})
+
+export type UpdateDealCardBodyType = z.infer<typeof UpdateDealCardBodySchema>
+
+export const GetDealHistoryQuerySchema = z.object({ cursor: z.string().min(1).optional() })
+
 export const UpdateDealResSchema = CreateDealResSchema
 
 export type UpdateDealBodyType = z.infer<typeof UpdateDealBodySchema>
@@ -133,6 +145,9 @@ export const GetDealResSchema = DealBaseSchema.omit({ deletedAt: true }).extend(
   masterEnabled: z.boolean().optional(),
   stageId: z.string().nullable(),
   archivedAt: zDate.nullable(),
+  canEdit: z.boolean().optional(),
+  canMove: z.boolean().optional(),
+  canDelete: z.boolean().optional(),
   contact: z.object({
     id: z.string(),
     name: z.string(),

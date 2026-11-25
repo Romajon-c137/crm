@@ -32,6 +32,7 @@ export const ActivityItemSchema = z.object({
   user: z.object({
     id: z.string(),
     name: z.string(),
+    avatarUrl: z.string().nullable().optional(),
   }),
   contact: z
     .object({

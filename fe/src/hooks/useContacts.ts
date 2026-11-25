@@ -50,8 +50,9 @@ export const contactKeys = {
 // ─────────────────────────────────────────
 // GET ALL — used on list page
 // ─────────────────────────────────────────
-export const useGetContacts = (params: GetContactsQueryType) => {
+export const useGetContacts = (params: GetContactsQueryType, enabled = true) => {
   return useInfiniteQuery({
+    enabled,
     queryKey: contactKeys.list(params), // search changes -> automatic refetch
     queryFn: ({ pageParam }) =>
       contactsService.getAll({

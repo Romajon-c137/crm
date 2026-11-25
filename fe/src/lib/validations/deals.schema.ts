@@ -78,6 +78,9 @@ export type BoardRes = z.infer<typeof BoardResSchema>;
 
 // ─── Deal Detail — GET /deals/:id ─────────────────────────────────────────────
 export const DealDetailSchema = DealCardSchema.extend({
+  canEdit: z.boolean().optional(),
+  canMove: z.boolean().optional(),
+  canDelete: z.boolean().optional(),
   contact: z.object({
     id: z.string(),
     name: z.string(),
@@ -183,3 +186,22 @@ export const ArchiveDealsResSchema = z.object({
 });
 
 export type ArchiveDealsRes = z.infer<typeof ArchiveDealsResSchema>;
+
+export type UpdateDealCardBody = UpdateDealBodyType & {
+  contactId?: string;
+  stageId?: string;
+  isPaid?: boolean;
+};
+
+export type DealHistoryEntry = {
+  id: string;
+  action: string;
+  createdAt: string;
+  changes: Record<string, { old: unknown; new: unknown }>;
+  user: { id: string; name: string; avatarUrl: string | null } | null;
+};
+
+export type DealHistoryPage = {
+  entries: DealHistoryEntry[];
+  nextCursor: string | null;
+};

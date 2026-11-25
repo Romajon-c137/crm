@@ -15,9 +15,11 @@ const TABS: MobileDetailTab[] = ["info", "activity"];
 export function MobileDetailTabs({
   value,
   onChange,
+  activityLabel,
 }: {
   value: MobileDetailTab;
   onChange: (tab: MobileDetailTab) => void;
+  activityLabel?: string;
 }) {
   const t = useTranslations("common");
 
@@ -39,7 +41,7 @@ export function MobileDetailTabs({
                 : "border-b-transparent text-muted-foreground",
             )}
           >
-            {tab === "info" ? t("tabInfo") : t("tabActivity")}
+            {tab === "info" ? t("tabInfo") : (activityLabel ?? t("tabActivity"))}
           </button>
         );
       })}

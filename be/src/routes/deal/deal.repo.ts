@@ -1,7 +1,8 @@
 import { BILAL_WORKSPACE_SLUG } from 'src/common/constants/workspace-features'
-import { Injectable } from '@nestjs/common'
+import { ConflictException, Injectable } from '@nestjs/common'
 import { PrismaService } from 'src/common/services/prisma.service'
 import { Deal, Prisma } from '../../../generated/prisma-client/client'
+import { PrismaClientKnownRequestError } from '../../../generated/prisma-client/internal/prismaNamespace'
 import type { DealStage } from '../../../generated/prisma-client/enums'
 import { CreateDealBodyType, DealStageType, UpdateDealBodyType } from './deal.model'
 import { findFirstOpenStage, legacyDealStageFor } from 'src/common/pipeline-stages/default-pipeline-stages'
@@ -9,6 +10,7 @@ import { findFirstOpenStage, legacyDealStageFor } from 'src/common/pipeline-stag
 // Dual write (R1): the PipelineStage a deal goes into and the legacy
 // Deal.stage value written next to it (legacyDealStageFor).
 export type DealStageTarget = { stageId: string; stage: DealStage }
+type DealClaim = { stageId: string; assignment: { ownerId: string } | { masterId: string } }
 export class DealStageRouteChangedError extends Error {}
 
 @Injectable()
@@ -86,6 +88,7 @@ export class DealRepository {
       },
       include: {
         contact: true,
+        pipelineStage: { select: { name: true } },
         owner: { select: { id: true, name: true, email: true } },
         master: { select: { id: true, name: true } },
         tasks: {
@@ -107,6 +110,7 @@ export class DealRepository {
         id: true,
         kind: true,
         legacyKey: true,
+        name: true,
         pipelineId: true,
         outboundTunnel: { select: { targetStageId: true } },
       },
@@ -152,7 +156,7 @@ export class DealRepository {
   findStageByLegacyKey(tenantId: string, legacyKey: DealStageType) {
     return this.prismaService.pipelineStage.findFirst({
       where: { tenantId, legacyKey },
-      select: { id: true },
+      select: { id: true, name: true },
     })
   }
 
@@ -169,6 +173,45 @@ export class DealRepository {
         note: data.note ?? null,
       } as Prisma.DealUncheckedCreateInput,
     })
+  }
+
+  findActiveOwner(tenantId: string, id: string) {
+    return this.prismaService.user.findFirst({
+      where: { id, tenantId, deletedAt: null },
+      select: { name: true },
+    })
+  }
+
+  async saveCard(
+    current: { id: string; tenantId: string; updatedAt: Date },
+    data: Prisma.DealUncheckedUpdateInput,
+    recordChanges: (updated: Deal, tx: Prisma.TransactionClient) => Promise<void>,
+    move?: { requested: DealStageTarget; target: DealStageTarget; claim?: DealClaim },
+  ) {
+    try {
+      return await this.prismaService.$transaction(async (tx) => {
+        if (move) {
+          await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id = ${current.tenantId} FOR UPDATE`
+          const target = await this.resolveRoutedStageWith(tx, current.tenantId, move.requested.stageId)
+          if (!target || target.stageId !== move.target.stageId) throw new DealStageRouteChangedError()
+          data = { ...data, ...target, ...move.claim?.assignment }
+        }
+        const updated = await tx.deal.update({
+          where: { id: current.id, tenantId: current.tenantId, updatedAt: current.updatedAt, deletedAt: null },
+          data,
+        })
+        await recordChanges(updated, tx)
+        return updated
+      })
+    } catch (error) {
+      if (
+        error instanceof DealStageRouteChangedError ||
+        (error instanceof PrismaClientKnownRequestError && error.code === 'P2025')
+      ) {
+        throw new ConflictException('Deal changed while saving')
+      }
+      throw error
+    }
   }
 
   update(dealId: string, { deadline, ...data }: UpdateDealBodyType) {
@@ -220,7 +263,7 @@ export class DealRepository {
     requestedTarget: DealStageTarget,
     authorizedTarget: DealStageTarget,
     expected: { stageId: string | null; ownerId: string; masterId: string | null },
-    claim?: { stageId: string; assignment: { ownerId: string } | { masterId: string } },
+    claim?: DealClaim,
   ): Promise<Deal> {
     return this.prismaService.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id = ${tenantId} FOR UPDATE`

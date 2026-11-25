@@ -11,10 +11,11 @@ import { runInBatches } from "@/lib/dealBulk";
 import {
   CreateDealBodyType,
   UpdateDealBodyType,
+  UpdateDealCardBody,
   UpdateDealStageBodyType,
   UpdateDealPaymentStatusBodyType,
 } from "@/lib/validations/deals.schema";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
@@ -27,6 +28,7 @@ export const dealKeys = {
     [...dealKeys.all, "pipeline", ownerId, dateFrom, dateTo, search, isPaid, includeArchived, pipelineId] as const,
   details: () => [...dealKeys.all, "detail"] as const,
   detail: (id: string) => [...dealKeys.details(), id] as const,
+  history: (id: string) => [...dealKeys.detail(id), "history"] as const,
 };
 
 // ─────────────────────────────────────────
@@ -295,5 +297,33 @@ export const useBulkSetDealsArchived = () => {
         t(archived ? "archiveSuccess" : "unarchiveSuccess", { count: result.updated }),
       );
     },
+  });
+};
+
+export const useDealHistory = (dealId: string) =>
+  useInfiniteQuery({
+    queryKey: dealKeys.history(dealId),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) => dealsService.getHistory(dealId, pageParam),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+  });
+
+export const useUpdateDealCard = (dealId: string) => {
+  const queryClient = useQueryClient();
+  const t = useTranslations("pipeline.toasts");
+  const getApiError = useApiError();
+
+  return useMutation({
+    mutationFn: (data: UpdateDealCardBody) => dealsService.updateCard(dealId, data),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: dealKeys.all }),
+        queryClient.invalidateQueries({ queryKey: contactKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["reports"] }),
+      ]);
+      toast.success(t("updateSuccess"));
+    },
+    onError: (error: ApiError) => toast.error(getApiError(error, t("updateError"))),
   });
 };

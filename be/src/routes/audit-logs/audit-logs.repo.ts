@@ -34,6 +34,44 @@ export class AuditLogsRepository {
     })
   }
 
+  async getTargetHistory(tenantId: string, targetType: string, targetId: string, cursor?: string) {
+    const where = { tenantId, targetType, targetId }
+    const limit = 30
+    const boundary = cursor
+      ? await this.prismaService.auditLog.findFirst({
+          where: { ...where, id: cursor },
+          select: { id: true, createdAt: true },
+        })
+      : null
+    if (cursor && !boundary) return { entries: [], nextCursor: null }
+
+    const entries = await this.prismaService.auditLog.findMany({
+      where: {
+        ...where,
+        ...(boundary && {
+          OR: [{ createdAt: { lt: boundary.createdAt } }, { createdAt: boundary.createdAt, id: { lt: boundary.id } }],
+        }),
+      },
+      select: {
+        id: true,
+        action: true,
+        changes: true,
+        createdAt: true,
+        user: { select: { id: true, tenantId: true, name: true, avatarUrl: true } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+    })
+
+    return {
+      entries: entries.slice(0, limit).map(({ user, ...entry }) => ({
+        ...entry,
+        user: user?.tenantId === tenantId ? { id: user.id, name: user.name, avatarUrl: user.avatarUrl } : null,
+      })),
+      nextCursor: entries.length > limit ? entries[limit - 1].id : null,
+    }
+  }
+
   async getLogsByTenant(params: { tenantId: string; query: GetAuditLogsQueryType }) {
     return this.prismaService.auditLog.findMany({
       where: {

@@ -69,7 +69,7 @@ export class ActivitiesRepository {
       where: { dealId, ...(filters?.userId && { userId: filters.userId }) },
       orderBy: [{ date: 'desc' }, { id: 'desc' }],
       include: {
-        user: { select: { id: true, name: true } },
+        user: { select: { id: true, name: true, avatarUrl: true } },
         contact: { select: { id: true, name: true, company: true } },
         deal: { select: { id: true, title: true } },
       },

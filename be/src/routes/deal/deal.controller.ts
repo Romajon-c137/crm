@@ -30,6 +30,8 @@ import {
   GetPipelineQueryDto,
   UpdateDealResDto,
   UpdateDealStageBodyDto,
+  UpdateDealCardBodyDto,
+  GetDealHistoryQueryDto,
 } from './deal.dto'
 import { CreateTaskBodyDto, CreateTasksBulkBodyDto, UpdateTaskBodyDto, TaskResDto } from './task.dto'
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard'
@@ -94,6 +96,26 @@ export class DealController {
   @ZodSerializerDto(GetDealResDto)
   getDealById(@Param('id') dealId: string, @CurrentUser() user: AccessTokenPayload) {
     return this.dealService.getDealById(dealId, user.tenantId, user)
+  }
+
+  @Get(':id/history')
+  getHistory(
+    @Param('id') dealId: string,
+    @CurrentUser() user: AccessTokenPayload,
+    @Query() query: GetDealHistoryQueryDto,
+  ) {
+    return this.dealService.getHistory(dealId, user.tenantId, user, query.cursor)
+  }
+
+  @Patch(':id/card')
+  @ApiOkResponse({ type: UpdateDealResDto })
+  @ZodSerializerDto(UpdateDealResDto)
+  updateCard(
+    @Param('id') dealId: string,
+    @CurrentUser() user: AccessTokenPayload,
+    @Body() body: UpdateDealCardBodyDto,
+  ) {
+    return this.dealService.updateCard(dealId, user.tenantId, body, user)
   }
 
   @Patch(':id/stage')
