@@ -64,7 +64,7 @@ interface Props {
 export function EditDealSheet({ deal, open, onOpenChange }: Props) {
   const { can } = useAbility();
   const { data: me } = useMe();
-  const canEditDeadline = !me?.dealCardDeadlineEnabled || me.id === deal.ownerId || me.id === deal.master?.id;
+  const canEditDeadline = me?.role === "ADMIN" || !me?.dealCardDeadlineEnabled || me.id === deal.ownerId || me.id === deal.master?.id;
   const canMove = can("move", "Deal", { ownerId: deal.ownerId });
   const t = useTranslations("pipeline.form");
   const tv = useTranslations("pipeline.form.validation");

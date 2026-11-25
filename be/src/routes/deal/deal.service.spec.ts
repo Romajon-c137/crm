@@ -1072,6 +1072,7 @@ describe('DealService card edits and history', () => {
     resolveRoutedStage: jest.fn(),
     isFirstOpenStage: jest.fn().mockResolvedValue(false),
     saveCard: jest.fn(),
+    hasCardDeadline: jest.fn().mockResolvedValue(true),
   }
   const auditLogs = { getTargetHistory: jest.fn() }
   const ability = { createForUser: jest.fn(), getPipelineVisibility: jest.fn().mockResolvedValue(null) }
@@ -1105,6 +1106,29 @@ describe('DealService card edits and history', () => {
       expect.any(Function),
       expect.objectContaining({ target: { stageId: 'custom', stage: 'PROSPECT' } }),
     )
+  })
+
+  it('lets an administrator set the deadline on a deal assigned to someone else', async () => {
+    dealRepo.findOne.mockResolvedValueOnce({ ...current, ownerId: SALES_REP.userId })
+    dealRepo.saveCard.mockResolvedValueOnce(current)
+    await service.updateCard(current.id, TENANT, { deadline: '2026-12-15' }, ADMIN)
+
+    expect(dealRepo.saveCard).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerId: SALES_REP.userId }),
+      expect.objectContaining({ deadline: new Date('2026-12-15T00:00:00.000Z') }),
+      expect.any(Function),
+      undefined,
+    )
+  })
+
+  it('keeps the workspace deadline restriction for non-admin users', async () => {
+    dealRepo.findOne.mockResolvedValueOnce({ ...current, ownerId: ADMIN.userId })
+    dealRepo.hasCardDeadline.mockResolvedValueOnce(true)
+
+    await expect(service.updateCard(current.id, TENANT, { deadline: null }, SALES_REP)).rejects.toMatchObject({
+      response: expect.objectContaining({ code: DealErrorCode.FORBIDDEN_DEADLINE }),
+    })
+    expect(dealRepo.saveCard).not.toHaveBeenCalled()
   })
 
   it('checks pipeline visibility before writing a card', async () => {

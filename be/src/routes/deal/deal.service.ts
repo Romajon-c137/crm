@@ -308,8 +308,13 @@ export class DealService {
     if (isPaid !== undefined && user.role !== ROLE.ADMIN && user.role !== ROLE.MANAGER) {
       throw new ForbiddenException()
     }
-    if (deadline !== undefined && current.ownerId !== user.userId && current.masterId !== user.userId &&
-        await this.dealRepo.hasCardDeadline(tenantId)) {
+    if (
+      deadline !== undefined &&
+      user.role !== ROLE.ADMIN &&
+      current.ownerId !== user.userId &&
+      current.masterId !== user.userId &&
+      (await this.dealRepo.hasCardDeadline(tenantId))
+    ) {
       throw AppException.forbidden(DealErrorCode.FORBIDDEN_DEADLINE, 'Only assignees can edit the deadline')
     }
     const owner = ownerId === undefined ? undefined : await this.dealRepo.findActiveOwner(tenantId, ownerId)
@@ -393,8 +398,13 @@ export class DealService {
     }
 
     const data = pickUpdatableDealFields(body)
-    if (data.deadline !== undefined && oldDeal.ownerId !== user.userId && oldDeal.masterId !== user.userId &&
-        await this.dealRepo.hasCardDeadline(tenantId)) {
+    if (
+      data.deadline !== undefined &&
+      user.role !== ROLE.ADMIN &&
+      oldDeal.ownerId !== user.userId &&
+      oldDeal.masterId !== user.userId &&
+      (await this.dealRepo.hasCardDeadline(tenantId))
+    ) {
       throw AppException.forbidden(DealErrorCode.FORBIDDEN_DEADLINE, 'Only assignees can edit the deadline')
     }
     if (data.ownerId && (ability.cannot('update', subject('Deal', oldDeal)) ||

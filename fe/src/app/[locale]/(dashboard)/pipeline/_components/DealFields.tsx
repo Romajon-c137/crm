@@ -1,14 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Check, ChevronsUpDown, Pencil } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { useDebounceValue } from "usehooks-ts";
-import { EmployeeAvatarImage } from "@/components/employee-avatar-image";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StageBadge } from "@/components/ui/StageBadge";
 import { PaymentStatusBadge } from "@/components/ui/PaymentStatusBadge";
 import { ArchivedBadge } from "@/components/ui/ArchivedBadge";
@@ -17,7 +15,7 @@ import { useUpdateDealCard } from "@/hooks/useDeals";
 import { usePipelineStages, useStageLabel } from "@/hooks/usePipelineStages";
 import { useGetUsers } from "@/hooks/useUsers";
 import { useMe } from "@/hooks/useAuth";
-import { formatCurrency, getInitials } from "@/lib/helper";
+import { formatCurrency } from "@/lib/helper";
 import type { UpdateDealCardBody } from "@/lib/validations/deals.schema";
 import type { DealDetail } from "./types";
 
@@ -46,7 +44,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-const triggerClass = "flex min-h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-transparent px-2 py-1.5 text-left text-sm hover:border-border hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring";
+const triggerClass = "flex min-h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-transparent px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30";
 
 export function DealFields({ deal }: { deal: DealDetail }) {
   const t = useTranslations("pipeline.form");
@@ -58,10 +56,11 @@ export function DealFields({ deal }: { deal: DealDetail }) {
   const { stages, getDealStage } = usePipelineStages(undefined, deal.stageId ?? undefined);
   const stageLabel = useStageLabel();
   const { data: me } = useMe();
-  const { data: users = [] } = useGetUsers();
+  const usersQuery = useGetUsers();
+  const users = usersQuery.data ?? [];
   const canEdit = deal.canEdit === true;
   const canMove = deal.canMove === true;
-  const canEditDeadline = canEdit && (!me?.dealCardDeadlineEnabled || me.id === deal.ownerId || me.id === deal.master?.id);
+  const canEditDeadline = canEdit && (me?.role === "ADMIN" || !me?.dealCardDeadlineEnabled || me.id === deal.ownerId || me.id === deal.master?.id);
   const canEditPayment = canEdit && (me?.role === "ADMIN" || me?.role === "MANAGER");
   const [draft, setDraft] = useState<Partial<Draft>>({});
   const [active, setActive] = useState<TextField | null>(null);
@@ -133,7 +132,6 @@ export function DealFields({ deal }: { deal: DealDetail }) {
         ) : editable ? (
           <button type="button" aria-label={label} className={triggerClass} onClick={() => setActive(field)}>
             <span className={field === "title" ? "[overflow-wrap:anywhere] text-xl font-semibold" : "whitespace-pre-wrap [overflow-wrap:anywhere]"}>{display}</span>
-            <Pencil className="size-3.5 shrink-0 text-muted-foreground" />
           </button>
         ) : <p className="min-h-9 whitespace-pre-wrap break-words py-1.5 text-sm">{display}</p>}
         {error && <p className="text-xs text-destructive">{error}</p>}
@@ -156,9 +154,11 @@ export function DealFields({ deal }: { deal: DealDetail }) {
           {canMove && stages.length > 0 ? (
             <Select value={values.stageId} onValueChange={(value) => change("stageId", value)} disabled={update.isPending}>
               <SelectTrigger aria-label={t("stageLabel")} className={triggerClass}>
-                <StageBadge className="block max-w-full min-w-0 truncate" stageId={values.stageId} legacyStage={values.stageId === currentStageId ? deal.stage : undefined} />
+                <SelectValue>
+                  <StageBadge className="block max-w-full min-w-0 truncate" stageId={values.stageId} legacyStage={values.stageId === currentStageId ? deal.stage : undefined} />
+                </SelectValue>
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" align="start">
                 {stages.map((stage) => <SelectItem key={stage.id} value={stage.id}>{stageLabel(stage)}</SelectItem>)}
               </SelectContent>
             </Select>
@@ -168,8 +168,10 @@ export function DealFields({ deal }: { deal: DealDetail }) {
         <Field label={tDetail("payment")}>
           {canEditPayment ? (
             <Select value={String(values.isPaid)} onValueChange={(value) => change("isPaid", value === "true")} disabled={update.isPending}>
-              <SelectTrigger aria-label={tDetail("payment")} className={triggerClass}><PaymentStatusBadge isPaid={values.isPaid} /></SelectTrigger>
-              <SelectContent>
+              <SelectTrigger aria-label={tDetail("payment")} className={triggerClass}>
+                <SelectValue><PaymentStatusBadge isPaid={values.isPaid} /></SelectValue>
+              </SelectTrigger>
+              <SelectContent position="popper" align="start">
                 <SelectItem value="true">{payment("paid")}</SelectItem>
                 <SelectItem value="false">{payment("unpaid")}</SelectItem>
               </SelectContent>
@@ -180,18 +182,24 @@ export function DealFields({ deal }: { deal: DealDetail }) {
         <Field label={t("ownerLabel")}>
           {canEdit && users.length > 0 ? (
             <Select value={values.ownerId} onValueChange={(value) => change("ownerId", value)} disabled={update.isPending}>
-              <SelectTrigger aria-label={t("ownerLabel")} className={triggerClass}><span className="flex min-w-0 items-center gap-2">
-                <Avatar className="size-5 shrink-0">
-                  <EmployeeAvatarImage userId={values.ownerId} />
-                  <AvatarFallback className="text-[9px]">{getInitials(selectedOwner)}</AvatarFallback>
-                </Avatar>
-                <span className="truncate">{selectedOwner}</span>
-              </span></SelectTrigger>
-              <SelectContent>
+              <SelectTrigger aria-label={t("ownerLabel")} className={triggerClass}>
+                <SelectValue>{selectedOwner}</SelectValue>
+              </SelectTrigger>
+              <SelectContent position="popper" align="start">
                 {users.map((user) => <SelectItem key={user.id} value={user.id}>{user.name}</SelectItem>)}
               </SelectContent>
             </Select>
-          ) : <p className="truncate py-1.5 text-sm">{selectedOwner}</p>}
+          ) : (
+            <div className="space-y-1 px-2 py-1.5 text-sm">
+              <p className="truncate">{selectedOwner}</p>
+              {canEdit && usersQuery.isPending && <p className="text-xs text-muted-foreground">{common("loading")}</p>}
+              {canEdit && usersQuery.isError && (
+                <button type="button" className="text-xs text-primary hover:underline" onClick={() => usersQuery.refetch()}>
+                  {tDetail("retry")}
+                </button>
+              )}
+            </div>
+          )}
         </Field>
 
         <Field label={t("contactLabel")}>
@@ -200,7 +208,7 @@ export function DealFields({ deal }: { deal: DealDetail }) {
               <PopoverTrigger asChild>
                 <button type="button" aria-label={t("contactLabel")} className={triggerClass} disabled={update.isPending}>
                   <span className="truncate">{values.contact.name}</span>
-                  <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
+                  <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
                 </button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-64 max-w-[calc(100vw-2rem)] p-2">
