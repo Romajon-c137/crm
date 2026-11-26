@@ -31,7 +31,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const buildContactFormSchema = (tv: (key: string) => string) =>
+export const buildContactFormSchema = (tv: (key: string) => string) =>
   z
     .object({
       name: z

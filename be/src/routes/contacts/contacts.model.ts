@@ -93,6 +93,8 @@ export type UpdateContactResType = z.infer<typeof UpdateContactResSchema>
 // GET ONE — GET /contacts/:id
 // ─────────────────────────────────────────
 export const GetContactResSchema = ContactBaseSchema.omit({ deletedAt: true }).extend({
+  canEdit: z.boolean().optional(),
+  canDelete: z.boolean().optional(),
   deals: z.array(
     z.object({
       id: z.string(),
@@ -113,6 +115,8 @@ export const GetContactResSchema = ContactBaseSchema.omit({ deletedAt: true }).e
     }),
   ),
 })
+
+export const GetContactHistoryQuerySchema = z.object({ cursor: z.string().min(1).optional() })
 
 export type GetContactResType = z.infer<typeof GetContactResSchema>
 

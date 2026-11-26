@@ -78,6 +78,7 @@ export default function ActivityTimeline({
   const tType = useTranslations("activities.types");
   const tAttachment = useTranslations("activities.attachment");
   const locale = useLocale();
+  const showActor = events !== undefined;
   const relativeTime = useRelativeTime();
   const now = useNow({ updateInterval: 60_000 });
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -146,7 +147,7 @@ export default function ActivityTimeline({
           return (
             <div key={item.id} className="flex gap-3 relative">
               {connector}
-              {entityType === "deal" && item.user ? (
+              {showActor && item.user ? (
                 <Avatar className="z-10 mt-0.5 size-8 shrink-0 border bg-background">
                   <EmployeeAvatarImage userId={item.user.id} initialUrl={item.user.avatarUrl} />
                   <AvatarFallback className="text-[10px]">{getInitials(item.user.name)}</AvatarFallback>
@@ -175,13 +176,13 @@ export default function ActivityTimeline({
                       className="flex items-center gap-1 text-muted-foreground"
                       style={{ fontSize: 11 }}
                     >
-                      {entityType === "deal" && item.user?.name && <span>{item.user.name} ·</span>}
+                      {showActor && item.user?.name && <span>{item.user.name} ·</span>}
                       <Clock size={10} />
-                      {isFuture || entityType === "deal" ? formatDate(item.date, locale) : relativeTime(item.date)}
+                      {isFuture || showActor ? formatDate(item.date, locale) : relativeTime(item.date)}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {item.date && entityType !== "deal" && (
+                    {item.date && !showActor && (
                       <span
                         className="px-2 py-0.5 rounded-full border"
                         style={{

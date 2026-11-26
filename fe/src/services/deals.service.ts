@@ -1,9 +1,9 @@
+import type { AuditHistoryPage } from "@/lib/audit-history";
 import { axiosInstance } from "@/lib/api";
 import {
   CreateDealBodyType,
   UpdateDealBodyType,
   UpdateDealCardBody,
-  DealHistoryPage,
   UpdateDealStageBodyType,
   UpdateDealPaymentStatusBodyType,
   DealCard,
@@ -29,7 +29,7 @@ export const dealsService = {
     return res.data;
   },
 
-  getHistory: async (id: string, cursor?: string): Promise<DealHistoryPage> => {
+  getHistory: async (id: string, cursor?: string): Promise<AuditHistoryPage> => {
     const res = await axiosInstance.get(`deals/${id}/history`, { params: { cursor } });
     return res.data;
   },

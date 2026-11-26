@@ -128,7 +128,7 @@ export class ContactsService {
 
   async getContactById(contactId: string, tenantId: string, user: { userId: string; role: string; tenantId: string }) {
     const contact = await this.contactRepository.findOne(contactId)
-    if (!contact) {
+    if (!contact || contact.tenantId !== tenantId) {
       throw AppException.notFound(ContactErrorCode.NOT_FOUND, 'Contact not found')
     }
 
@@ -141,11 +141,18 @@ export class ContactsService {
     const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
     return {
       ...contact,
+      canEdit: ability.can('update', subject('Contact', contact)),
+      canDelete: ability.can('delete', subject('Contact', contact)),
       deals: contact.deals.filter((deal) =>
         policy ? policy.canRead(deal) : !ability.cannot('read', subject('Deal', deal)),
       ),
       activities: contact.activities.filter((activity) => !ability.cannot('read', subject('Activity', activity))),
     }
+  }
+
+  async getHistory(contactId: string, tenantId: string, user: ContactActor, cursor?: string) {
+    await this.getContactById(contactId, tenantId, user)
+    return this.auditLogsService.getTargetHistory(tenantId, 'CONTACT', contactId, cursor)
   }
 
   async createContact(tenantId: string, user: ContactActor, body: CreateContactBodyType) {

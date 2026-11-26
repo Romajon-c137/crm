@@ -5,9 +5,10 @@ import { useCreateDealActivity, useDealActivities, useUploadActivityAttachment }
 import { useTranslations } from "next-intl";
 import { useDealHistory } from "@/hooks/useDeals";
 import { Button } from "@/components/ui/button";
-import { DealHistoryEvent, DealHistoryMarker } from "./DealHistoryEvent";
+import { AuditHistoryMarker } from "@/components/activities/AuditHistoryMarker";
+import { DealHistoryEvent } from "./DealHistoryEvent";
 import type { DealDetail } from "./types";
-import type { DealHistoryEntry } from "@/lib/validations/deals.schema";
+import type { AuditHistoryEntry } from "@/lib/audit-history";
 import { cn } from "@/lib/utils";
 
 interface DealRightPanelProps {
@@ -24,7 +25,7 @@ export function DealRightPanel({ deal, className }: DealRightPanelProps) {
   const activities = useDealActivities(dealId);
   const entries = history.data?.pages.flatMap((page) => page.entries) ?? [];
   if (!entries.some((entry) => entry.action === "CREATE")) {
-    const creation: DealHistoryEntry = {
+    const creation: AuditHistoryEntry = {
       id: `creation-${dealId}`, action: "CREATE", createdAt: new Date(deal.createdAt).toISOString(),
       changes: {}, user: null,
     };
@@ -33,7 +34,7 @@ export function DealRightPanel({ deal, className }: DealRightPanelProps) {
   const events: TimelineEvent[] = entries.map((entry) => ({
     id: entry.id,
     date: entry.createdAt,
-    marker: <DealHistoryMarker entry={entry} />,
+    marker: <AuditHistoryMarker entry={entry} />,
     content: <DealHistoryEvent entry={entry} />,
   }));
 

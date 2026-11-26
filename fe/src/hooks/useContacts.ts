@@ -79,6 +79,15 @@ export const useGetContact = (id: string) => {
   })
 }
 
+export const useContactHistory = (id: string, enabled: boolean) =>
+  useInfiniteQuery({
+    queryKey: [...contactKeys.detail(id), "history"],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) => contactsService.getHistory(id, pageParam),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    enabled,
+  });
+
 
 // ─────────────────────────────────────────
 // CREATE
@@ -110,11 +119,12 @@ export const useUpdateContact = () => {
 
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateContactBodyType }) => contactsService.update(id, data),
-    onSuccess: (_, { id }) => {
-      // invalidate both list and detail
-      queryClient.invalidateQueries({ queryKey: contactKeys.detail(id) })
-      queryClient.invalidateQueries({ queryKey: contactKeys.lists() })
-      toast.success(t("updateSuccess"))
+    onSuccess: async (_, { id }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: contactKeys.detail(id) }),
+        queryClient.invalidateQueries({ queryKey: contactKeys.lists() }),
+      ]);
+      toast.success(t("updateSuccess"));
     },
     onError: (error: ApiError) => {
       toast.error(getApiError(error, t("updateError")))

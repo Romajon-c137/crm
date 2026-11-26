@@ -105,6 +105,8 @@ export type UpdateContactResType = z.infer<typeof UpdateContactResSchema>;
 export const GetContactResSchema = ContactBaseSchema.omit({
   deletedAt: true,
 }).extend({
+  canEdit: z.boolean().optional(),
+  canDelete: z.boolean().optional(),
   deals: z.array(
     z.object({
       id: z.string(),

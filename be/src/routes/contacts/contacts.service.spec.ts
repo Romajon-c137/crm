@@ -235,7 +235,7 @@ describe('ContactsService.getContactById deals', () => {
       {} as never,
       {
         getPipelineVisibility: jest.fn().mockResolvedValue(null),
-        createForUser: jest.fn().mockResolvedValue({ cannot: () => false }),
+        createForUser: jest.fn().mockResolvedValue({ cannot: () => false, can: () => true }),
       } as never,
       {} as never,
       {} as never,
@@ -245,6 +245,22 @@ describe('ContactsService.getContactById deals', () => {
     const res = await service.getContactById('c1', TENANT, user)
 
     expect(res.deals.map((d) => d.stageId)).toEqual(['s-new', null])
+  })
+
+  it('does not expose contact history across tenants', async () => {
+    const audit = { getTargetHistory: jest.fn() }
+    const service = new ContactsService(
+      { findOne: jest.fn().mockResolvedValue({ ...contact, tenantId: 'another-tenant' }) } as never,
+      {} as never,
+      audit as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    )
+
+    await expect(service.getHistory('c1', TENANT, user)).rejects.toMatchObject({ status: 404 })
+    expect(audit.getTargetHistory).not.toHaveBeenCalled()
   })
 
   it('keeps stageId in the GET /contacts/:id response schema, next to the legacy stage', () => {

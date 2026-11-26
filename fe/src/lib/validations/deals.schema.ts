@@ -192,16 +192,3 @@ export type UpdateDealCardBody = UpdateDealBodyType & {
   stageId?: string;
   isPaid?: boolean;
 };
-
-export type DealHistoryEntry = {
-  id: string;
-  action: string;
-  createdAt: string;
-  changes: Record<string, { old: unknown; new: unknown }>;
-  user: { id: string; name: string; avatarUrl: string | null } | null;
-};
-
-export type DealHistoryPage = {
-  entries: DealHistoryEntry[];
-  nextCursor: string | null;
-};

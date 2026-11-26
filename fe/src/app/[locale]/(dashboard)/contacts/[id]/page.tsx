@@ -1,25 +1,19 @@
 "use client";
 import { useState } from "react";
-import { ArrowLeft, Plus, UserPlus, Check } from "lucide-react";
+import { ArrowLeft, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import Link from "next/link";
+import { Link } from "@/i18n/navigation";
 import { ContactInfoPanel } from "../_components/ContactInfoPanel";
 import { CreateDealSheet } from "@/app/[locale]/(dashboard)/pipeline/_components/CreateDealSheet";
-import ActivityTimeline from "@/components/activities/ActivityTimeline";
+import ActivityTimeline, { type TimelineEvent } from "@/components/activities/ActivityTimeline";
 import { ContactDetailSkeleton } from "../_components/ContactDetailSkeleton";
 import { Button } from "@/components/ui/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import { cn } from "@/lib/utils";
 import {
   MobileDetailTabs,
   mobileTabPanelClass,
   type MobileDetailTab,
 } from "@/components/mobile-detail-tabs";
-import { useGetContact, useUpdateContact } from "@/hooks/useContacts";
+import { useContactHistory, useGetContact } from "@/hooks/useContacts";
 import { useGetUsers } from "@/hooks/useUsers";
 import { useParams } from "next/navigation";
 import {
@@ -30,95 +24,12 @@ import {
 
 import { CreateActivityForContactBodyType } from "@/lib/validations/activities.scheme";
 
-// ─── ASSIGN OWNER ─────────────────────────────────────────────────────────────
-function AssignOwnerPopover({
-  contactId,
-  currentOwnerId,
-}: {
-  contactId: string;
-  currentOwnerId: string | undefined;
-}) {
-  const t = useTranslations("contacts");
-  const [open, setOpen] = useState(false);
-  const { data: users, isLoading } = useGetUsers();
-  const updateContact = useUpdateContact();
-
-  const handleSelect = (userId: string) => {
-    if (userId === currentOwnerId) {
-      setOpen(false);
-      return;
-    }
-    updateContact.mutate(
-      { id: contactId, data: { ownerId: userId } },
-      { onSuccess: () => setOpen(false) },
-    );
-  };
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 gap-1.5 border-border text-muted-foreground hover:text-foreground text-xs max-md:size-10 max-md:px-0"
-          aria-label={t("detail.assign")}
-        >
-          <UserPlus size={13} />
-          <span className="max-md:hidden">{t("detail.assign")}</span>
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-56 p-1.5">
-        <div className="max-h-64 space-y-0.5 overflow-y-auto">
-          {isLoading ? (
-            <p
-              className="px-2 py-1.5 text-muted-foreground"
-              style={{ fontSize: 12 }}
-            >
-              …
-            </p>
-          ) : users && users.length > 0 ? (
-            users.map((u) => {
-              const active = u.id === currentOwnerId;
-              return (
-                <button
-                  key={u.id}
-                  onClick={() => handleSelect(u.id)}
-                  disabled={updateContact.isPending}
-                  className={cn(
-                    "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
-                    active
-                      ? "bg-primary/10 text-foreground"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                  )}
-                  style={{ fontSize: 12 }}
-                >
-                  <Check
-                    size={13}
-                    className={cn(
-                      "shrink-0",
-                      active ? "opacity-100" : "opacity-0",
-                    )}
-                  />
-                  <span className="min-w-0 flex-1 truncate">{u.name}</span>
-                </button>
-              );
-            })
-          ) : (
-            <p
-              className="px-2 py-1.5 text-muted-foreground"
-              style={{ fontSize: 12 }}
-            >
-              {t("detail.assignEmpty")}
-            </p>
-          )}
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
+import { AuditHistoryMarker } from "@/components/activities/AuditHistoryMarker";
+import { ContactHistoryEvent } from "../_components/ContactHistoryEvent";
 
 export default function ContactDetailPage() {
   const t = useTranslations("contacts");
+  const common = useTranslations("common");
   const [isCreateDealOpen, setIsCreateDealOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<MobileDetailTab>("info");
   // Get contact ID from URL params
@@ -126,7 +37,9 @@ export default function ContactDetailPage() {
   const id = params.id as string;
 
   const getContactDetail = useGetContact(id);
-  const activites = useContactActivities(id);
+  const activities = useContactActivities(id);
+  const history = useContactHistory(id, getContactDetail.isSuccess);
+  const users = useGetUsers();
   const createActivity = useCreateContactActivity(id);
   const uploadAttachment = useUploadActivityAttachment();
 
@@ -135,7 +48,7 @@ export default function ContactDetailPage() {
   }
 
   const contact = getContactDetail.data;
-  const activities = activites?.data || [];
+
 
   const handleSubmitActivity = (
     data: CreateActivityForContactBodyType,
@@ -152,12 +65,40 @@ export default function ContactDetailPage() {
     });
   };
 
-  if (!contact) {
+  if (!contact || getContactDetail.isError) {
     return <div>{t("detail.notFound")}</div>;
   }
-  if (!activities) {
-    return <div>{t("detail.activitiesNotFound")}</div>;
+  const entries = history.data?.pages.flatMap((page) => page.entries) ?? [];
+  if (!entries.some((entry) => entry.action === "CREATE")) {
+    entries.push({ id: `creation-${id}`, action: "CREATE", createdAt: new Date(contact.createdAt).toISOString(), changes: {}, user: null });
   }
+  const names = new Map(users.data?.map((user) => [user.id, user.name]));
+  const events: TimelineEvent[] = entries.map((entry) => ({
+    id: entry.id,
+    date: entry.createdAt,
+    marker: <AuditHistoryMarker entry={entry} />,
+    content: <ContactHistoryEvent entry={entry} names={names} />,
+  }));
+  const historyFooter = (
+    <>
+      {(history.isPending || activities.isPending) && <p className="py-2 text-sm text-muted-foreground">{common("loading")}</p>}
+      {(history.isError || activities.isError) && (
+        <div role="status" className="flex flex-wrap items-center gap-2 py-2 text-sm text-muted-foreground">
+          {t("detail.historyError")}
+          <Button size="sm" variant="outline" disabled={history.isFetching || activities.isFetching} onClick={() => {
+            if (history.isFetchNextPageError) void history.fetchNextPage();
+            else if (history.isError) void history.refetch();
+            if (activities.isError) void activities.refetch();
+          }}>{t("detail.retry")}</Button>
+        </div>
+      )}
+      {history.hasNextPage && !history.isError && (
+        <Button size="sm" variant="outline" className="self-start" disabled={history.isFetching} onClick={() => history.fetchNextPage()}>
+          {t("detail.loadMore")}
+        </Button>
+      )}
+    </>
+  );
 
   return (
     <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
@@ -201,11 +142,6 @@ export default function ContactDetailPage() {
 
         {/* Right: action buttons (icons only on phones) */}
         <div className="flex items-center gap-2 max-md:shrink-0">
-          <AssignOwnerPopover
-            contactId={contact.id}
-            currentOwnerId={contact.ownerId}
-          />
-
           <Button
             size="sm"
             className="h-8 gap-1.5 text-xs max-md:size-10 max-md:px-0"
@@ -218,16 +154,21 @@ export default function ContactDetailPage() {
         </div>
       </header>
 
-      <MobileDetailTabs value={mobileTab} onChange={setMobileTab} />
+      <MobileDetailTabs value={mobileTab} onChange={setMobileTab} activityLabel={t("detail.history")} />
 
       {/* Split content area (on phones one tab at a time) */}
       <div className="flex flex-1 overflow-hidden">
         <ContactInfoPanel
+          key={id}
           contact={contact}
           className={mobileTabPanelClass(mobileTab, "info")}
         />
         <ActivityTimeline
-          activities={activities}
+          activities={activities.data ?? []}
+          events={events}
+          historyFooter={historyFooter}
+          heading={t("detail.history")}
+          composerLabel={t("detail.addActivity")}
           onSubmitActivity={handleSubmitActivity}
           isPendingSubmit={createActivity.isPending}
           entityType="contact"

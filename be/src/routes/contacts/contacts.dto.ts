@@ -8,6 +8,7 @@ import {
   UpdateContactResSchema,
   // GET ONE
   GetContactResSchema,
+  GetContactHistoryQuerySchema,
   // GET ALL
   GetContactsQuerySchema,
   GetContactsWithDealsActivitiesResSchema,
@@ -25,6 +26,8 @@ export class UpdateContactResDto extends createZodDto(UpdateContactResSchema) {}
 
 // GET ONE
 export class GetContactResDto extends createZodDto(GetContactResSchema) {}
+
+export class GetContactHistoryQueryDto extends createZodDto(GetContactHistoryQuerySchema) {}
 
 // GET ALL
 export class GetContactsQueryDto extends createZodDto(GetContactsQuerySchema) {}

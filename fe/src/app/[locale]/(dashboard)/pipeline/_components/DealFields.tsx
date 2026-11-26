@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Check, ChevronDown } from "lucide-react";
 import { useDebounceValue } from "usehooks-ts";
+import { DetailField as Field, detailFieldTriggerClass as triggerClass } from "@/components/detail-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -34,17 +35,6 @@ type Draft = {
   isPaid: boolean;
   contact: ContactChoice;
 };
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,36%)_minmax(0,1fr)] items-baseline gap-x-3 py-1">
-      <span className="text-[11px] leading-snug text-muted-foreground">{label}</span>
-      <div className="min-w-0 text-sm font-medium text-foreground">{children}</div>
-    </div>
-  );
-}
-
-const triggerClass = "flex min-h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-transparent px-2 py-1.5 text-left text-sm font-medium transition-colors hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30";
 
 export function DealFields({ deal }: { deal: DealDetail }) {
   const t = useTranslations("pipeline.form");

@@ -1,32 +1,13 @@
 import { useLocale, useTranslations } from "next-intl";
-import { ArrowRight, Plus, History } from "lucide-react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { EmployeeAvatarImage } from "@/components/employee-avatar-image";
+import { ArrowRight } from "lucide-react";
 import { usePipelineStages, useStageLabel } from "@/hooks/usePipelineStages";
-import { formatCurrency, formatDate, getInitials } from "@/lib/helper";
-import type { DealHistoryEntry } from "@/lib/validations/deals.schema";
+import { formatCurrency, formatDate } from "@/lib/helper";
+import type { AuditHistoryEntry } from "@/lib/audit-history";
 
 const fields = ["title", "stage", "value", "owner", "contact", "closeDate", "deadline", "note", "isPaid", "archivedAt"] as const;
 type Field = typeof fields[number];
 
-export function DealHistoryMarker({ entry }: { entry: DealHistoryEntry }) {
-  if (entry.user) {
-    return (
-      <Avatar className="size-8 border bg-background">
-        <EmployeeAvatarImage userId={entry.user.id} initialUrl={entry.user.avatarUrl} />
-        <AvatarFallback className="text-[10px]">{getInitials(entry.user.name)}</AvatarFallback>
-      </Avatar>
-    );
-  }
-  const Icon = entry.action === "CREATE" ? Plus : History;
-  return (
-    <span className="flex size-8 items-center justify-center rounded-full border bg-background text-muted-foreground">
-      <Icon className="size-4" aria-hidden="true" />
-    </span>
-  );
-}
-
-export function DealHistoryEvent({ entry }: { entry: DealHistoryEntry }) {
+export function DealHistoryEvent({ entry }: { entry: AuditHistoryEntry }) {
   const t = useTranslations("pipeline.card.history");
   const payment = useTranslations("pipeline.paymentStatus");
   const legacyStage = useTranslations("dealStages");

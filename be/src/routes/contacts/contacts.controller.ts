@@ -9,6 +9,7 @@ import {
   CreateContactBodyDto,
   CreateContactResDto,
   GetContactResDto,
+  GetContactHistoryQueryDto,
   GetContactsQueryDto,
   GetContactsResDto,
   UpdateContactBodyDto,
@@ -44,6 +45,15 @@ export class ContactsController {
   @ZodSerializerDto(GetContactResDto)
   getContactById(@CurrentUser() user: AccessTokenPayload, @Param('id') contactId: string) {
     return this.contactService.getContactById(contactId, user.tenantId, user)
+  }
+
+  @Get(':id/history')
+  getHistory(
+    @CurrentUser() user: AccessTokenPayload,
+    @Param('id') contactId: string,
+    @Query() query: GetContactHistoryQueryDto,
+  ) {
+    return this.contactService.getHistory(contactId, user.tenantId, user, query.cursor)
   }
 
   @Post()

@@ -8,6 +8,8 @@ import {
   UpdateContactResType,
 } from "@/lib/validations/contacts.scheme";
 
+import type { AuditHistoryPage } from "@/lib/audit-history";
+
 export interface BulkImportContactItem {
   name: string;
   email?: string | null;
@@ -33,6 +35,11 @@ export const contactsService = {
 
   getById: async (id: string): Promise<GetContactResType> => {
     const response = await axiosInstance.get(`contacts/${id}`);
+    return response.data;
+  },
+
+  getHistory: async (id: string, cursor?: string): Promise<AuditHistoryPage> => {
+    const response = await axiosInstance.get(`contacts/${id}/history`, { params: { cursor } });
     return response.data;
   },
 
