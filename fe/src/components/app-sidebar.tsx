@@ -21,7 +21,8 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { sidebarPreference, writeSidebarPreference } from "@/lib/sidebar-preferences";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
@@ -74,7 +75,7 @@ const navGroups = [
     icon: Settings,
   },
 ];
-export function AppSidebar() {
+export function AppSidebar({ defaultShowMore = false }: { defaultShowMore?: boolean }) {
   const { mutate: logout } = useLogout();
   const { data: me } = useMe();
   const { can } = useAbility();
@@ -84,13 +85,16 @@ export function AppSidebar() {
   const pathName = usePathname();
   const t = useTranslations("sidebar");
   const { open, isMobile, setOpenMobile } = useSidebar();
-  const [showMore, setShowMore] = useState(false);
+  const [showMore, setShowMore] = useState(defaultShowMore);
+  const previousPath = useRef(pathName);
   const compact = !open && !isMobile;
   const totalUnread = channels?.reduce((sum, channel) => sum + channel.unreadCount, 0) ?? 0;
   const canReadDeals = !me || can("read", "Deal");
   const crmActive = pathName.startsWith("/pipeline") || pathName.startsWith("/contacts");
 
   useEffect(() => {
+    if (previousPath.current === pathName) return;
+    previousPath.current = pathName;
     setOpenMobile(false);
   }, [pathName, setOpenMobile]);
 
@@ -127,7 +131,10 @@ export function AppSidebar() {
           className={cn("w-full gap-2 text-muted-foreground", !compact && "justify-start")}
           aria-label={t(showMore ? "hideSections" : "showSections")}
           title={compact ? t(showMore ? "hideSections" : "showSections") : undefined}
-          aria-expanded={showMore} aria-controls="secondary-sidebar-nav" onClick={() => setShowMore((value) => !value)}>
+          aria-expanded={showMore} aria-controls="secondary-sidebar-nav" onClick={() => {
+            setShowMore(!showMore);
+            writeSidebarPreference(sidebarPreference.sections, !showMore);
+          }}>
           <ChevronDown className={cn("transition-transform", showMore && "rotate-180")} aria-hidden="true" />
           {!compact && t(showMore ? "hideSections" : "showSections")}
         </Button>
