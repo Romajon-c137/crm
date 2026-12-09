@@ -556,19 +556,19 @@ describe('AuthService', () => {
   describe('ResetPasswordBodySchema', () => {
     const valid = { token: 'tok', newPassword: 'BrandNew1!', confirmPassword: 'BrandNew1!' }
 
-    it('accepts a strong, confirmed password', () => {
+    it('accepts any confirmed password with at least 8 characters', () => {
       expect(ResetPasswordBodySchema.safeParse(valid).success).toBe(true)
     })
 
-    it.each([
-      ['too short', 'Ab1!'],
-      ['no uppercase', 'brandnew1!'],
-      ['no digit', 'BrandNew!!'],
-      ['no special character', 'BrandNew11'],
-    ])('rejects a weak password (%s)', (_label, pw) => {
+    it('rejects a password shorter than 8 characters', () => {
+      const pw = '1234567'
       const result = ResetPasswordBodySchema.safeParse({ ...valid, newPassword: pw, confirmPassword: pw })
       expect(result.success).toBe(false)
       expect(result.error.issues[0].path).toEqual(['newPassword'])
+    })
+
+    it('accepts a password without complexity characters', () => {
+      expect(ResetPasswordBodySchema.safeParse({ ...valid, newPassword: '12345678', confirmPassword: '12345678' }).success).toBe(true)
     })
 
     it('rejects a mismatched confirmation', () => {

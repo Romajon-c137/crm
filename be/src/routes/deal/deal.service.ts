@@ -27,7 +27,7 @@ import { RedisService } from 'src/common/services/redis.service'
 import { AuditLogsService } from '../audit-logs/audit-logs.service'
 import { CaslAbilityFactory } from 'src/common/casl/casl-ability.factory'
 import { subject } from '@casl/ability'
-import { Prisma } from '../../../generated/prisma-client/client'
+import { Deal, Prisma } from '../../../generated/prisma-client/client'
 import { AuditLogChanges } from '../audit-logs/audit-logs.model'
 import { PipelineStagesRepository } from '../pipeline-stages/pipeline-stages.repo'
 import { rootLogger } from 'src/common/logger/root-logger'
@@ -69,7 +69,7 @@ const isStageForeignKeyError = (error: unknown) =>
   error instanceof PrismaClientKnownRequestError && error.code === 'P2003' && error.message.includes('stageId')
 
 // PATCH /deals/:id edits only these columns. The body is not validated by a
-// DTO, so stage/stageId (dual write), isPaid (own endpoint) and the rest of the
+// DTO, so stage/stageId (dual write) and the rest of the
 // row must not reach prisma.deal.update from it.
 const pickUpdatableDealFields = (body: UpdateDealBodyType): UpdateDealBodyType => {
   const data: UpdateDealBodyType = {}
@@ -213,8 +213,8 @@ export class DealService {
   private async findPipelineDeals(
     user: { userId: string; role: string; tenantId: string },
     query: GetPipelineQueryType,
-    { excludeArchived = false, pipelineId, defaultPipelineOnly }: {
-      excludeArchived?: boolean; pipelineId?: string; defaultPipelineOnly?: boolean
+    { excludeArchived = false, pipelineId, defaultPipelineOnly, activeClientsOnly }: {
+      excludeArchived?: boolean; pipelineId?: string; defaultPipelineOnly?: boolean; activeClientsOnly?: boolean
     } = {},
   ) {
     const ability = await this.caslAbilityFactory.createForUser(user)
@@ -223,7 +223,6 @@ export class DealService {
       dateFrom?: string
       dateTo?: string
       search?: string
-      isPaid?: boolean
       excludeArchived?: boolean
     } = {}
     const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
@@ -244,7 +243,6 @@ export class DealService {
     if (query.dateFrom) filters.dateFrom = query.dateFrom
     if (query.dateTo) filters.dateTo = query.dateTo
     if (query.search) filters.search = query.search
-    if (query.isPaid !== undefined) filters.isPaid = query.isPaid === 'true'
     if (excludeArchived) filters.excludeArchived = true
 
     return this.dealRepo.findAllByTenant({
@@ -252,7 +250,24 @@ export class DealService {
       ...(policy && { visibility: policy.dealFilter }),
       ...(pipelineId && { pipelineId }),
       ...(defaultPipelineOnly && { defaultPipelineOnly }),
+      ...(activeClientsOnly && { activeClientsOnly }),
     })
+  }
+
+  async getActiveChatClients(user: { userId: string; role: string; tenantId: string }) {
+    const ability = await this.caslAbilityFactory.createForUser(user)
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    if (!policy && ability.cannot('read', 'Deal')) return []
+
+    const deals = await this.findPipelineDeals(user, {}, { excludeArchived: true, activeClientsOnly: true })
+    const clients = new Map<string, { id: string; name: string; phone: string | null; dealId: string }>()
+    for (const deal of deals) {
+      const { contact } = deal
+      if (!contact || clients.has(contact.id)) continue
+      if (policy ? !policy.canOpen(deal) : ability.cannot('read', subject('Deal', deal))) continue
+      clients.set(contact.id, { id: contact.id, name: contact.name, phone: contact.phone, dealId: deal.id })
+    }
+    return [...clients.values()]
   }
 
   async getDealById(dealId: string, tenantId: string, user: { userId: string; role: string; tenantId: string }) {
@@ -261,18 +276,25 @@ export class DealService {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
     }
 
+    const accessFor = await this.getDealAccessPolicy(user)
+    const access = accessFor(deal)
+    const masterEnabled = !!(await this.dealRepo.findMasterPipeline(tenantId))
+    return { ...deal, ...(masterEnabled && { masterEnabled }), ...access }
+  }
+
+  async getDealAccessPolicy(user: { userId: string; role: string; tenantId: string }) {
     const ability = await this.caslAbilityFactory.createForUser(user)
     const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
-    if (policy ? !policy.canOpen(deal) : ability.cannot('read', subject('Deal', deal))) {
-      throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found') // 404 to prevent scanning
-    }
-    const masterEnabled = !!(await this.dealRepo.findMasterPipeline(tenantId))
-    return {
-      ...deal,
-      ...(masterEnabled && { masterEnabled }),
-      canEdit: ability.can('update', subject('Deal', policy?.assignmentSubject(deal) ?? deal)),
-      canMove: ability.can('move', subject('Deal', policy?.assignmentSubject(deal) ?? deal)),
-      canDelete: ability.can('delete', subject('Deal', deal)),
+    return (deal: Deal) => {
+      if (deal.tenantId !== user.tenantId || (policy ? !policy.canOpen(deal) : ability.cannot('read', subject('Deal', deal)))) {
+        throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
+      }
+      const assignment = subject('Deal', policy?.assignmentSubject(deal) ?? deal)
+      return {
+        canEdit: ability.can('update', assignment),
+        canMove: ability.can('move', assignment),
+        canDelete: ability.can('delete', subject('Deal', deal)),
+      }
     }
   }
 
@@ -299,14 +321,11 @@ export class DealService {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
     }
 
-    const { stageId, contactId, ownerId, isPaid, deadline, ...fields } = body
+    const { stageId, contactId, ownerId, deadline, ...fields } = body
     const assignment = subject('Deal', policy?.assignmentSubject(current) ?? current)
-    if ((contactId !== undefined || ownerId !== undefined || isPaid !== undefined || deadline !== undefined || Object.keys(fields).length) &&
+    if ((contactId !== undefined || ownerId !== undefined || deadline !== undefined || Object.keys(fields).length) &&
         ability.cannot('update', assignment)) {
       throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
-    }
-    if (isPaid !== undefined && user.role !== ROLE.ADMIN && user.role !== ROLE.MANAGER) {
-      throw new ForbiddenException()
     }
     if (
       deadline !== undefined &&
@@ -349,7 +368,7 @@ export class DealService {
     const updated = await this.writeDealStage(() =>
       this.dealRepo.saveCard(
         current,
-        { ...fields, ownerId, contactId, isPaid, ...(deadline !== undefined && { deadline: deadline ? new Date(deadline) : null }) },
+        { ...fields, ownerId, contactId, ...(deadline !== undefined && { deadline: deadline ? new Date(deadline) : null }) },
         async (saved, tx) => {
           const changes = getChangesDiff(current, saved)
           if (changes.stageId) {
@@ -595,42 +614,6 @@ export class DealService {
       if (isStageForeignKeyError(error)) throw invalidStage('Pipeline stage no longer exists')
       throw error
     }
-  }
-
-  async updateDealPaymentStatus(
-    dealId: string,
-    tenantId: string,
-    isPaid: boolean,
-    user: { userId: string; role: string; tenantId: string },
-  ) {
-    const oldDeal = await this.dealRepo.findOne(dealId)
-    if (!oldDeal) {
-      throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
-    }
-
-    const ability = await this.caslAbilityFactory.createForUser(user)
-    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
-    if ((policy && !policy.canRead(oldDeal)) || ability.cannot('update', subject('Deal', policy?.assignmentSubject(oldDeal) ?? oldDeal))) {
-      throw AppException.notFound(DealErrorCode.NOT_FOUND, 'Deal not found')
-    }
-
-    const updated = await this.dealRepo.updatePaymentStatus(dealId, isPaid)
-    await this.redisService.invalidateTenantCache(tenantId)
-
-    const changes = {
-      isPaid: { old: oldDeal.isPaid, new: isPaid },
-    }
-    await this.auditLogsService.logAction({
-      tenantId,
-      userId: user.userId,
-      action: 'UPDATE',
-      targetType: 'DEAL',
-      targetId: dealId,
-      targetName: updated.title,
-      changes,
-    })
-
-    return updated
   }
 
   async delete(dealId: string, tenantId: string, user: { userId: string; role: string; tenantId: string }) {

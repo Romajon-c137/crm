@@ -33,7 +33,6 @@ export const DealBaseSchema = z.object({
     DealStageConst.CLOSED_WON,
     DealStageConst.CLOSED_LOST,
   ]),
-  isPaid: z.boolean().default(false),
   closeDate: zDate.nullable(),
   note: z.string().nullable(),
   createdAt: zDate,
@@ -97,7 +96,6 @@ export const UpdateDealCardBodySchema = UpdateDealBodySchema.safeExtend({
   ownerId: z.string().min(1).optional(),
   contactId: z.string().min(1).optional(),
   stageId: z.string().min(1).optional(),
-  isPaid: z.boolean().optional(),
 })
 
 export type UpdateDealCardBodyType = z.infer<typeof UpdateDealCardBodySchema>
@@ -122,18 +120,6 @@ export const UpdateDealStageBodySchema = z.object({
 
 export type UpdateDealStageBodyType = z.infer<typeof UpdateDealStageBodySchema>
 export type UpdateDealStageResType = UpdateDealResType
-
-// ─────────────────────────────────────────
-// UPDATE PAYMENT STATUS — PATCH /deals/:id/payment-status
-// ─────────────────────────────────────────
-export const UpdateDealPaymentStatusBodySchema = z
-  .object({
-    isPaid: z.boolean(),
-  })
-  .strict()
-
-export type UpdateDealPaymentStatusBodyType = z.infer<typeof UpdateDealPaymentStatusBodySchema>
-export type UpdateDealPaymentStatusResType = UpdateDealResType
 
 // ─────────────────────────────────────────
 // GET ONE — GET /deals/:id
@@ -231,7 +217,6 @@ export const GetPipelineQuerySchema = z.object({
   dateFrom: z.string().optional(),
   dateTo: z.string().optional(),
   search: z.string().optional(),
-  isPaid: z.enum(['true', 'false']).optional(),
 })
 export type GetPipelineQueryType = z.infer<typeof GetPipelineQuerySchema>
 

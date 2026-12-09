@@ -1,4 +1,5 @@
 "use client";
+
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
@@ -7,6 +8,7 @@ import {
   Trash2,
   Archive,
   ArchiveRestore,
+  ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StageBadge } from "@/components/ui/StageBadge";
@@ -28,6 +30,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { DealLeftPanel } from "../_components/DealLeftPanel";
 import { DealRightPanel } from "../_components/DealRightPanel";
+import { DealChatPanel } from "../_components/DealChatPanel";
+import { useRecentDealVisit } from "@/hooks/useRecentDealVisit";
+import { cn } from "@/lib/utils";
 
 import { useParams } from "next/navigation";
 import { Link, useRouter } from "@/i18n/navigation";
@@ -49,6 +54,7 @@ import {
 export default function DealDetail() {
   const t = useTranslations("pipeline");
   const tCommon = useTranslations("common");
+  const tSidebar = useTranslations("sidebar.nav");
   const params = useParams();
   const id = params.id as string;
 
@@ -56,10 +62,12 @@ export default function DealDetail() {
 
   const dealQuery = useGetDealDetail(id);
   const deal = dealQuery.data;
+  useRecentDealVisit(deal?.id);
   const deleteDeal = useDeleteDeal();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
-  const [mobileTab, setMobileTab] = useState<MobileDetailTab>("info");
+  const [mobileTab, setMobileTab] = useState<MobileDetailTab>("activity");
+  const [historyOpen, setHistoryOpen] = useState(false);
   const archiveDeals = useArchiveDeals();
   const unarchiveDeals = useUnarchiveDeals();
   const { getDealStage } = usePipelineStages();
@@ -132,7 +140,7 @@ export default function DealDetail() {
           </div>
         </div>
 
-        {/* Right: action buttons (on phones only the menu) */}
+        {/* Right: action buttons */}
         <div className="flex shrink-0 items-center gap-2">
           {deal.canEdit && <Button
             variant="outline"
@@ -184,7 +192,7 @@ export default function DealDetail() {
         </div>
       </header>
 
-      <MobileDetailTabs value={mobileTab} onChange={setMobileTab} activityLabel={t("card.timeline")} />
+      <MobileDetailTabs value={mobileTab} onChange={setMobileTab} activityLabel={tSidebar("chat")} />
 
       {/* ── Split content (on phones one tab at a time) ──────────────────── */}
       <div className="flex flex-1 overflow-hidden">
@@ -193,10 +201,19 @@ export default function DealDetail() {
           key={id}
           className={mobileTabPanelClass(mobileTab, "info")}
         />
-        <DealRightPanel
-          deal={deal}
-          className={mobileTabPanelClass(mobileTab, "activity")}
-        />
+        <section className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background", mobileTabPanelClass(mobileTab, "activity"))}>
+          <div className="min-h-64 flex-1 shrink-0">
+            <DealChatPanel key={id} id={id} phone={deal.contact.phone} />
+          </div>
+          <Button type="button" variant="ghost" className="shrink-0 justify-between rounded-none border-t px-4"
+            aria-expanded={historyOpen} aria-controls="deal-history-panel" onClick={() => setHistoryOpen((open) => !open)}>
+            {t("card.timeline")}
+            <ChevronDown className={cn("transition-transform", historyOpen && "rotate-180")} aria-hidden="true" />
+          </Button>
+          <div id="deal-history-panel" hidden={!historyOpen} className="shrink-0">
+            {historyOpen && <DealRightPanel deal={deal} />}
+          </div>
+        </section>
       </div>
 
       <ArchiveDealDialog

@@ -60,15 +60,10 @@ export const LoginResSchema = z.object({
 
 export type LoginResType = z.infer<typeof LoginResSchema>
 
-// Password policy for user-set passwords: min 8 chars, at least one lowercase,
-// one uppercase, one digit and one special character. Mirrors the frontend
-// rule in `fe/src/lib/validations/auth.schema.ts`.
-export const PASSWORD_COMPLEXITY_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\p{P}\p{S}])/u
-
 export const ChangePasswordBodySchema = z
   .object({
     currentPassword: z.string().min(1),
-    newPassword: z.string().min(8).regex(PASSWORD_COMPLEXITY_REGEX),
+    newPassword: z.string().min(8),
     confirmPassword: z.string().min(1),
   })
   .strict()
@@ -100,7 +95,7 @@ export const ResetPasswordBodySchema = z
     // 32 random bytes as base64url = 43 chars; the upper bound only keeps
     // garbage out before it is hashed.
     token: z.string().min(1).max(256),
-    newPassword: z.string().min(8).regex(PASSWORD_COMPLEXITY_REGEX),
+    newPassword: z.string().min(8),
     confirmPassword: z.string().min(1),
   })
   .strict()

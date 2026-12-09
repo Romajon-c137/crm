@@ -1,7 +1,5 @@
 import z from "zod";
 
-export const PASSWORD_COMPLEXITY_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\p{P}\p{S}])/u;
-
 // Сообщения валидации хранятся как ключи i18n (namespace `auth.validation`).
 // Готовый текст резолвится на стороне компонента: `t(errors.<field>.message)`.
 // Тот же паттерн, что и getPasswordStrength в register/page.tsx.
@@ -11,9 +9,7 @@ export const UserSchema = z.object({
   email: z.string().regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "emailInvalid"),
   name: z.string().min(2, "nameMin").max(80, "nameMax"),
   role: z.enum(["ADMIN", "MANAGER", "SALES_REP"]),
-  password: z.string().min(8, "passwordMin").regex(PASSWORD_COMPLEXITY_REGEX,
-    "passwordComplexity"
-  ),
+  password: z.string().min(8, "passwordMin"),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 })

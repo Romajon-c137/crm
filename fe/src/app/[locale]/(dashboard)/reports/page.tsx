@@ -1,5 +1,7 @@
 "use client";
 
+import { useIsMobile } from "@/hooks/use-mobile";
+import { MobileFilterControls } from "@/components/mobile-filter-controls";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -72,6 +74,7 @@ function KpiCard({ label, value, delta, up, subtext }: KpiProps) {
 export default function ReportsPage() {
   const t = useTranslations("reports");
   const shortValue = useShortValue();
+  const isMobile = useIsMobile();
   const [activeTab, setActiveTab] = useState<Tab>("overview");
   
   // Date ranges default to entire 2026 to capture all seeded records
@@ -165,19 +168,19 @@ export default function ReportsPage() {
 
       {/* ── Top bar ─────────────────────────────────────────────────────────── */}
       <header
-        className="shrink-0 border-b border-[#E8E7E2] dark:border-border bg-white dark:bg-card flex items-center justify-between px-6 gap-4"
-        style={{ height: 64 }}
+        className="shrink-0 border-b border-[#E8E7E2] dark:border-border bg-white dark:bg-card flex min-h-16 flex-wrap items-center justify-between gap-3 px-6 py-2 max-md:min-h-12 max-md:px-3"
       >
         <div>
           <h1 className="text-[#1A1A18] dark:text-foreground tracking-tight" style={{ fontSize: 15, fontWeight: 600, lineHeight: 1 }}>
             {t("title")}
           </h1>
-          <p className="text-[#6B6B67] dark:text-muted-foreground mt-1" style={{ fontSize: 12 }}>
+          <p className="text-[#6B6B67] dark:text-muted-foreground mt-1 max-md:hidden" style={{ fontSize: 12 }}>
             {t("subtitle")}
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 print:hidden">
+        <MobileFilterControls>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 print:hidden">
           {/* Date range pill */}
           <Popover>
             <PopoverTrigger asChild>
@@ -190,12 +193,12 @@ export default function ReportsPage() {
                 <ChevronDown size={12} className="text-[#6B6B67] dark:text-muted-foreground" />
               </button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-auto p-0">
+            <PopoverContent align="end" className="w-auto max-w-[calc(100vw-1rem)] p-0">
               <CalendarPicker
                 mode="range"
                 selected={dateRange}
                 onSelect={setDateRange}
-                numberOfMonths={2}
+                numberOfMonths={isMobile ? 1 : 2}
                 defaultMonth={dateRange?.from}
               />
             </PopoverContent>
@@ -226,11 +229,12 @@ export default function ReportsPage() {
             {t("exportPdf")}
           </button>
         </div>
+        </MobileFilterControls>
       </header>
 
       {/* ── Tab bar ─────────────────────────────────────────────────────────── */}
       <div
-        className="shrink-0 bg-white dark:bg-card border-b border-[#E8E7E2] dark:border-border flex items-end px-6 gap-0 print:hidden"
+        className="shrink-0 bg-white dark:bg-card border-b border-[#E8E7E2] dark:border-border flex items-end overflow-x-auto px-6 gap-0 max-md:px-2 print:hidden"
         style={{ height: 44 }}
       >
         {visibleTabs.map((tab) => {
@@ -239,7 +243,7 @@ export default function ReportsPage() {
             <button
               key={tab.value}
               onClick={() => setActiveTab(tab.value)}
-              className="flex items-center gap-1.5 px-4 h-full relative cursor-pointer transition-colors"
+              className="flex shrink-0 items-center gap-1.5 px-4 max-md:px-2 h-full relative cursor-pointer transition-colors"
               style={{
                 fontSize: 13,
                 fontWeight: active ? 500 : 400,
@@ -257,7 +261,7 @@ export default function ReportsPage() {
       </div>
 
       {/* ── Body ─────────────────────────────────────────────────────────────── */}
-      <div className="flex-1 overflow-y-auto print:overflow-visible print:h-auto print:max-h-none" style={{ padding: 24 }}>
+      <div className="min-w-0 flex-1 overflow-auto p-2 md:p-6 print:overflow-visible print:h-auto print:max-h-none">
 
         {isLoadingMe || isRedirecting ? (
           <div className="flex items-center justify-center min-h-[400px]">
@@ -293,7 +297,7 @@ export default function ReportsPage() {
                   <div className="flex flex-col gap-5">
 
                     {/* Row 1: KPI cards */}
-                    <div className="grid grid-cols-5 gap-4">
+                    <div className="grid grid-cols-2 gap-2 md:grid-cols-5 md:gap-4">
                       <KpiCard
                         label={t("overview.kpi.totalRevenue")}
                         value={shortValue(overviewData.kpis.totalRevenue.value)}
@@ -327,14 +331,14 @@ export default function ReportsPage() {
                     </div>
 
                     {/* Row 2: Revenue chart + Forecast chart */}
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-4">
                       <RevenueMonthChart data={overviewData.revenueByMonth} />
                       <ForecastAreaChart data={overviewData.forecastData} />
                     </div>
 
                     {/* Row 3: Win/Loss Chart only */}
-                    <div className="grid grid-cols-3 gap-4">
-                      <div className="col-span-2">
+                    <div className="grid grid-cols-1 gap-2 md:grid-cols-3 md:gap-4">
+                      <div className="md:col-span-2">
                         <WinLossChart data={overviewData.winLossData} />
                       </div>
                       <div className="bg-white dark:bg-card rounded-[10px] border border-[#E8E7E2] dark:border-border p-5 flex flex-col justify-between">
@@ -374,7 +378,9 @@ export default function ReportsPage() {
                     </div>
 
                     {/* Row 4: Top deals table */}
-                    <TopDealsTable deals={overviewData.topDeals} />
+                    <div className="max-md:order-first">
+                      <TopDealsTable deals={overviewData.topDeals} />
+                    </div>
 
                   </div>
                 )

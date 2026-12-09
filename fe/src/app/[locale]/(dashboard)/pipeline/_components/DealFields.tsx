@@ -1,26 +1,28 @@
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Check, ChevronDown } from "lucide-react";
+import { Archive, Check, ChevronDown } from "lucide-react";
 import { useDebounceValue } from "usehooks-ts";
 import { DetailField as Field, detailFieldTriggerClass as triggerClass } from "@/components/detail-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StageBadge } from "@/components/ui/StageBadge";
-import { PaymentStatusBadge } from "@/components/ui/PaymentStatusBadge";
 import { ArchivedBadge } from "@/components/ui/ArchivedBadge";
 import { useGetContacts } from "@/hooks/useContacts";
-import { useUpdateDealCard } from "@/hooks/useDeals";
+import { useArchiveDeals, useUpdateDealCard } from "@/hooks/useDeals";
 import { usePipelineStages, useStageLabel } from "@/hooks/usePipelineStages";
 import { useGetUsers } from "@/hooks/useUsers";
 import { useMe } from "@/hooks/useAuth";
 import { formatCurrency } from "@/lib/helper";
+import { isDealArchived, needsArchiveConfirm } from "@/lib/dealArchive";
 import type { UpdateDealCardBody } from "@/lib/validations/deals.schema";
 import type { DealDetail } from "./types";
+import { ArchiveDealDialog } from "./ArchiveDealDialog";
 
 const dateValue = (date?: string | Date | null) => date ? new Date(date).toISOString().slice(0, 10) : "";
+const ARCHIVE_OPTION = "__archive_deal__";
 
 type TextField = "title" | "value" | "closeDate" | "deadline" | "note";
 type ContactChoice = Pick<DealDetail["contact"], "id" | "name">;
@@ -32,26 +34,29 @@ type Draft = {
   note: string;
   stageId: string;
   ownerId: string;
-  isPaid: boolean;
   contact: ContactChoice;
 };
 
 export function DealFields({ deal }: { deal: DealDetail }) {
   const t = useTranslations("pipeline.form");
   const tDetail = useTranslations("pipeline.card");
+  const tArchive = useTranslations("pipeline.archive");
   const common = useTranslations("common");
-  const payment = useTranslations("pipeline.paymentStatus");
   const locale = useLocale();
   const update = useUpdateDealCard(deal.id);
+  const archive = useArchiveDeals();
   const { stages, getDealStage } = usePipelineStages(undefined, deal.stageId ?? undefined);
   const stageLabel = useStageLabel();
+  const upperStages = stages.filter((stage) => stage.kind === "OPEN" && !stage.hiddenWhenWorking);
+  const lowerStages = stages.filter((stage) => stage.kind !== "OPEN" || stage.hiddenWhenWorking);
   const { data: me } = useMe();
   const usersQuery = useGetUsers();
   const users = usersQuery.data ?? [];
   const canEdit = deal.canEdit === true;
   const canMove = deal.canMove === true;
+  const canArchive = canEdit && !isDealArchived(deal);
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const canEditDeadline = canEdit && (me?.role === "ADMIN" || !me?.dealCardDeadlineEnabled || me.id === deal.ownerId || me.id === deal.master?.id);
-  const canEditPayment = canEdit && (me?.role === "ADMIN" || me?.role === "MANAGER");
   const [draft, setDraft] = useState<Partial<Draft>>({});
   const [active, setActive] = useState<TextField | null>(null);
   const [contactOpen, setContactOpen] = useState(false);
@@ -68,7 +73,6 @@ export function DealFields({ deal }: { deal: DealDetail }) {
     note: deal.note ?? "",
     stageId: currentStageId,
     ownerId: deal.ownerId,
-    isPaid: deal.isPaid,
     contact: deal.contact,
   };
   const values = { ...current, ...draft };
@@ -85,7 +89,6 @@ export function DealFields({ deal }: { deal: DealDetail }) {
   if (canMove && values.stageId !== current.stageId) payload.stageId = values.stageId;
   if (values.ownerId !== current.ownerId) payload.ownerId = values.ownerId;
   if (values.contact.id !== current.contact.id) payload.contactId = values.contact.id;
-  if (values.isPaid !== current.isPaid && canEditPayment) payload.isPaid = values.isPaid;
   const dirty = Object.keys(payload).length > 0;
   const validTitle = values.title.trim().length > 0;
   const validValue = values.value.trim() !== "" && Number.isFinite(Number(values.value)) && Number(values.value) >= 0;
@@ -142,32 +145,35 @@ export function DealFields({ deal }: { deal: DealDetail }) {
         {textField("closeDate", t("closeDateLabel"), values.closeDate ? new Date(values.closeDate).toLocaleDateString(locale, { timeZone: "UTC" }) : "—")}
 
         <Field label={t("stageLabel")}>
-          {canMove && stages.length > 0 ? (
-            <Select value={values.stageId} onValueChange={(value) => change("stageId", value)} disabled={update.isPending}>
+          {(canMove && stages.length > 0) || canArchive ? (
+            <Select value={values.stageId} disabled={update.isPending || archive.isPending}
+              onValueChange={(value) => {
+                if (value !== ARCHIVE_OPTION) {
+                  if (canMove) change("stageId", value);
+                  return;
+                }
+                if (!canArchive) return;
+                if (needsArchiveConfirm(getDealStage(deal)?.kind)) setArchiveOpen(true);
+                else archive.mutate([deal.id]);
+              }}>
               <SelectTrigger aria-label={t("stageLabel")} className={triggerClass}>
                 <SelectValue>
                   <StageBadge className="block max-w-full min-w-0 truncate" stageId={values.stageId} legacyStage={values.stageId === currentStageId ? deal.stage : undefined} />
                 </SelectValue>
               </SelectTrigger>
               <SelectContent position="popper" align="start">
-                {stages.map((stage) => <SelectItem key={stage.id} value={stage.id}>{stageLabel(stage)}</SelectItem>)}
+                {canMove && upperStages.map((stage) => <SelectItem key={stage.id} value={stage.id}>{stageLabel(stage)}</SelectItem>)}
+                {canMove && upperStages.length > 0 && lowerStages.length > 0 && <SelectSeparator />}
+                {canMove && lowerStages.map((stage) => <SelectItem key={stage.id} value={stage.id}>{stageLabel(stage)}</SelectItem>)}
+                {canArchive && (
+                  <>
+                    {canMove && stages.length > 0 && <SelectSeparator />}
+                    <SelectItem value={ARCHIVE_OPTION}><Archive size={15} aria-hidden="true" />{tArchive("moveToArchive")}</SelectItem>
+                  </>
+                )}
               </SelectContent>
             </Select>
           ) : <div className="px-2 py-1.5"><StageBadge stageId={deal.stageId} legacyStage={deal.stage} /></div>}
-        </Field>
-
-        <Field label={tDetail("payment")}>
-          {canEditPayment ? (
-            <Select value={String(values.isPaid)} onValueChange={(value) => change("isPaid", value === "true")} disabled={update.isPending}>
-              <SelectTrigger aria-label={tDetail("payment")} className={triggerClass}>
-                <SelectValue><PaymentStatusBadge isPaid={values.isPaid} /></SelectValue>
-              </SelectTrigger>
-              <SelectContent position="popper" align="start">
-                <SelectItem value="true">{payment("paid")}</SelectItem>
-                <SelectItem value="false">{payment("unpaid")}</SelectItem>
-              </SelectContent>
-            </Select>
-          ) : <div className="px-2 py-1.5"><PaymentStatusBadge isPaid={deal.isPaid} /></div>}
         </Field>
 
         <Field label={t("ownerLabel")}>
@@ -257,6 +263,11 @@ export function DealFields({ deal }: { deal: DealDetail }) {
           </Button>
         </div>
       )}
+      <ArchiveDealDialog dealTitle={deal.title} open={archiveOpen} onOpenChange={setArchiveOpen}
+        onConfirm={() => {
+          archive.mutate([deal.id]);
+          setArchiveOpen(false);
+        }} />
     </section>
   );
 }

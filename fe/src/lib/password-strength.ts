@@ -13,12 +13,8 @@ export interface StrengthResult {
 }
 
 export function getPasswordStrength(pw: string): StrengthResult {
-  const criteria = [
-    { key: "min8", met: pw.length >= 8 },
-    { key: "digit", met: /\d/.test(pw) },
-    { key: "uppercase", met: /[A-Z]/.test(pw) },
-  ];
-  const metCount = criteria.filter((c) => c.met).length as StrengthLevel;
+  const criteria = [{ key: "min8", met: pw.length >= 8 }];
+  const metCount = (pw.length >= 8 ? 3 : 1) as StrengthLevel;
   const levels: { labelKey: string; colorClass: string; bgClass: string }[] = [
     { labelKey: "", colorClass: "text-muted-foreground", bgClass: "bg-muted" },
     { labelKey: "weak", colorClass: "text-red-500 dark:text-red-400", bgClass: "bg-red-500 dark:bg-red-400" },

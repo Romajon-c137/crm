@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "kg.glasscenter.crm",
+      "sha256_cert_fingerprints": [
+        "FA:6A:65:AB:70:43:77:4A:60:77:B4:42:CA:15:6C:B1:23:88:C6:37:AE:8C:96:C4:9A:99:47:65:A4:67:2E:32"
+      ]
+    }
+  }
+]

@@ -12,6 +12,8 @@ import { DealController } from './deal.controller'
 import { DealService } from './deal.service'
 import { AiService } from '../ai/ai.service'
 
+jest.mock('@nestjs/event-emitter', () => ({ EventEmitter2: class {} }))
+
 // These modules open Redis connections at import time; not needed here.
 jest.mock('../ai/ai.service', () => ({ AiService: class {} }))
 jest.mock('../ai/ai.sse', () => ({ subscribeToAiStream: jest.fn() }))

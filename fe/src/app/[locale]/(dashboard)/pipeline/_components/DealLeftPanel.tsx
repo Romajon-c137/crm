@@ -38,19 +38,21 @@ import { format } from "date-fns";
 import { fromDateOnly, toDateOnly } from "@/lib/dateOnly";
 import { useMe } from "@/hooks/useAuth";
 import { useGetUsers } from "@/hooks/useUsers";
+import { DealCustomFields } from "./DealCustomFields";
 import { DealFields } from "./DealFields";
 import { DealQuickActions } from "./DealQuickActions";
-import { buildTelHref } from "@/lib/dealQuickActions";
+import { useClientCall } from "@/hooks/useClientCall";
 
 const UNASSIGNED = "__unassigned__";
 
 type DealLeftPanelProps = {
   deal: DealDetail;
   className?: string;
+  detailsOnly?: boolean;
 };
 
 // ── Component ───────────────────────────────────────────────────────────────
-export function DealLeftPanel({ deal, className }: DealLeftPanelProps) {
+export function DealLeftPanel({ deal, className, detailsOnly = false }: DealLeftPanelProps) {
   const t = useTranslations("pipeline.leftPanel");
   const locale = useLocale();
   const tCommon = useTranslations("common");
@@ -187,13 +189,14 @@ export function DealLeftPanel({ deal, className }: DealLeftPanelProps) {
 
   const pendingCount = tasks.filter((t) => !t.done).length;
   const doneCount    = tasks.filter((t) =>  t.done).length;
-  const contactTelHref = buildTelHref(deal.contact.phone);
+  const { href: contactTelHref } = useClientCall(deal.contact.phone);
 
   return (
     <div className={cn("w-[45%] min-w-[335px] max-w-[600px] pb-20 max-md:max-w-none shrink-0 flex flex-col border-r border-border bg-background overflow-y-auto max-md:w-full max-md:min-w-0 max-md:border-r-0", className)}>
 
       <DealFields deal={deal} />
-      <DealQuickActions deal={deal} />
+      <DealCustomFields key={deal.id} dealId={deal.id} stageId={deal.stageId} canEdit={deal.canEdit === true} />
+      {!detailsOnly && <DealQuickActions deal={deal} />}
 
       {/* ── Contact card ─────────────────────────────────────────────── */}
       <div className="px-5 py-4 border-b border-border">
@@ -288,7 +291,7 @@ export function DealLeftPanel({ deal, className }: DealLeftPanelProps) {
       </div>
 
       {/* ── Task list ────────────────────────────────────────────────── */}
-      <div className="px-5 py-4 flex-1">
+      {!detailsOnly && <div className="px-5 py-4 flex-1">
         {/* Section header */}
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
@@ -586,7 +589,7 @@ export function DealLeftPanel({ deal, className }: DealLeftPanelProps) {
             </div>
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

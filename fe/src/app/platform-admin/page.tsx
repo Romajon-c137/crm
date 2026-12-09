@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Building2, CheckCircle2, Clock, XCircle } from "lucide-react";
-import logoImg from "@/app/favicon.ico";
+import logoImg from "@/public/logo.svg";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -58,7 +58,7 @@ export default function PlatformAdminTenantsPage() {
             width={24}
             height={24}
             unoptimized
-            className="rounded-[6px] shrink-0"
+            className="shrink-0"
           />
           <span
             className="text-foreground"

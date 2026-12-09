@@ -1,5 +1,19 @@
 {
+  "mobileWorkspace": {
+    "enablePush": "Enable notifications",
+    "disablePush": "Disable notifications",
+    "pushEnabled": "Notifications enabled",
+    "pushDisabled": "Notifications disabled",
+    "pushError": "Could not enable notifications. Check your browser permissions.",
+    "pushPermissionDenied": "Allow notifications for Asoir CRM in your phone settings or Chrome site settings.",
+    "searchDeals": "Search deals",
+    "navigation": "Workspace navigation",
+    "chats": "Chats",
+    "profile": "Profile",
+    "filters": "Filters and options"
+  },
   "salesPipelines": {
+    "unavailable": "This pipeline is unavailable.",
     "tunnelSaved": "Tunnel saved",
     "tunnelsTitle": "Pipelines and tunnels",
     "tunnelHelp": "Drag a connection between stages in different pipelines or click the two connectors in order. The deal moves automatically to the destination stage.",
@@ -56,7 +70,7 @@
       "nameMin": "Name must be at least 2 characters.",
       "nameMax": "Name must be at most 80 characters.",
       "passwordMin": "Password must be at least 8 characters.",
-      "passwordComplexity": "Password must include uppercase and lowercase letters, a number, and a special character.",
+      "passwordComplexity": "Password must be at least 8 characters.",
       "confirmPasswordMin": "Password confirmation must be at least 8 characters.",
       "companyNameMin": "Company name must be at least 2 characters.",
       "companyNameMax": "Company name must be at most 100 characters.",
@@ -119,7 +133,7 @@
       "subtitle": "Choose a new password for your account",
       "newPasswordLabel": "New password",
       "confirmPasswordLabel": "Confirm password",
-      "passwordHint": "At least 8 characters, with uppercase and lowercase letters, a number, and a special character (., !, @, #).",
+      "passwordHint": "Password must be at least 8 characters.",
       "passwordShow": "Show password",
       "passwordHide": "Hide password",
       "submit": "Save password",
@@ -165,7 +179,7 @@
       "fullNameLabel": "Full name",
       "fullNamePlaceholder": "John Smith",
       "newPasswordLabel": "New password",
-      "newPasswordPlaceholder": "At least 6 characters",
+      "newPasswordPlaceholder": "At least 8 characters",
       "confirmPasswordLabel": "Confirm password",
       "confirmPasswordPlaceholder": "Re-enter your new password",
       "submitting": "Setting up…",
@@ -179,7 +193,7 @@
       "errorNoToken": "Invalid invitation link. Please check the token.",
       "errorInvalidOrExpired": "This invitation is invalid or has expired.",
       "errorNameRequired": "Please enter your full name.",
-      "errorPasswordTooShort": "Password must be at least 6 characters.",
+      "errorPasswordTooShort": "Password must be at least 8 characters.",
       "errorPasswordMismatch": "Passwords do not match.",
       "successActivated": "Account activated! Redirecting…",
       "errorRegisterFailed": "Registration failed. Please try again."
@@ -267,6 +281,11 @@
     "CLOSED_LOST": "Lost"
   },
   "pipeline": {
+    "studentRoute": {
+      "title": "Select a stage",
+      "description": "Where should this deal move in the Students pipeline?",
+      "unavailable": "There are no accessible open stages in the Students pipeline."
+    },
     "title": "Pipeline",
     "toolbar": {
       "inProgress": "In progress",
@@ -275,10 +294,7 @@
       "searchPlaceholder": "Search deal, contact, company...",
       "allReps": "All reps",
       "noReps": "No employees",
-      "addDeal": "Add deal",
-      "paymentStatusAll": "All",
-      "paymentStatusPaid": "Paid",
-      "paymentStatusUnpaid": "Unpaid"
+      "addDeal": "Add deal"
     },
     "units": {
       "billion": "B",
@@ -312,7 +328,6 @@
       "createdAt": "Created",
       "updatedAt": "Last updated",
       "details": "Deal details",
-      "payment": "Payment",
       "saving": "Saving…",
       "retry": "Retry",
       "noContacts": "No contacts found",
@@ -329,7 +344,6 @@
         "closeDate": "Close date",
         "deadline": "Deadline",
         "note": "Note",
-        "isPaid": "Payment",
         "archivedAt": "Archive",
         "unknownStage": "Stage unavailable",
         "unknownPerson": "Name unavailable",
@@ -337,6 +351,9 @@
       },
       "editDeal": "Edit deal",
       "deleteDeal": "Delete deal",
+      "call": "Call",
+      "callZoiper": "Call with Zoiper",
+      "callMicroSip": "Call with MicroSIP",
       "openDeal": "Open deal"
     },
     "deleteDialog": {
@@ -350,7 +367,6 @@
       "colOwner": "Owner",
       "colValue": "Value",
       "colStage": "Stage",
-      "colPaymentStatus": "Payment",
       "colCloseDate": "Close date",
       "colActions": "Actions"
     },
@@ -490,15 +506,14 @@
       "updateError": "Couldn't update deal",
       "stageError": "Couldn't move deal",
       "deleteSuccess": "Deal deleted",
-      "deleteError": "Couldn't delete deal",
-      "paymentStatusSuccess": "Payment status updated",
-      "paymentStatusError": "Couldn't update payment status"
+      "deleteError": "Couldn't delete deal"
     },
     "archive": {
       "column": "Archive",
       "showArchive": "Show archive",
       "badge": "Archived",
       "archive": "Archive",
+      "moveToArchive": "Move to archive",
       "unarchive": "Restore from archive",
       "select": "Select",
       "cancelSelect": "Cancel",
@@ -529,11 +544,6 @@
         "archiveError": "Failed to archive the deal",
         "unarchiveError": "Failed to restore the deal from archive"
       }
-    },
-    "paymentStatus": {
-      "paid": "Paid",
-      "unpaid": "Unpaid",
-      "toggleHint": "Toggle payment status"
     }
   },
   "contacts": {
@@ -718,7 +728,7 @@
         "tags": "Tags",
         "ownerEmail": "Owner email",
         "dealTitle": "Linked deal title",
-        "dealValue": "Deal value (KZT)",
+        "dealValue": "Deal value (KGS)",
         "dealStage": "Deal stage",
         "dealNote": "Deal note"
       },
@@ -752,7 +762,7 @@
         "headerChannel": "Channel",
         "headerOwnerEmail": "Owner email",
         "headerDealTitle": "Linked deal title",
-        "headerDealValue": "Deal value (KZT)",
+        "headerDealValue": "Deal value (KGS)",
         "headerDealStage": "Deal stage",
         "headerDealNote": "Deal note",
         "row1Name": "John Smith",
@@ -893,6 +903,21 @@
     }
   },
   "chat": {
+    "clients": {
+      "title": "Clients",
+      "team": "Team",
+      "search": "Find a client",
+      "loading": "Loading…",
+      "retry": "Retry",
+      "attachment": "Attachment or media",
+      "noResults": "No matches",
+      "empty": "No clients with accessible open deals",
+      "back": "Back to clients",
+      "select": "Select a client to open Wazzup",
+      "noPhone": "This client has no phone number",
+      "disconnected": "Connect Wazzup in channel settings",
+      "error": "Unable to open the Wazzup chat"
+    },
     "title": "Chat",
     "selectChannel": "Select a channel to start chatting",
     "backToChannels": "Back to channels",
@@ -1079,7 +1104,7 @@
       "dialogPeriod": "Period",
       "dialogMonth": "Month",
       "dialogYear": "Year",
-      "dialogTargetLabel": "Target (million KZT)",
+      "dialogTargetLabel": "Target (million KGS)",
       "dialogTargetPlaceholder": "e.g. 500 (= 500 million)",
       "toastSuccess": "KPI target updated!",
       "toastError": "Failed to update KPI target.",
@@ -1163,9 +1188,67 @@
       "statusPending": "Pending"
     }
   },
+  "dealFields": {
+    "title": "Deal fields",
+    "create": "Create field",
+    "editField": "Edit field",
+    "name": "Name",
+    "type": "Type",
+    "visibility": "Visibility",
+    "edit": "Edit",
+    "editNamed": "Edit {name}",
+    "hint": "Help text",
+    "order": "Display order",
+    "access": "Staff access",
+    "allRoles": "All roles with access to the deal",
+    "selectedRoles": "Selected roles",
+    "allPipelines": "All pipelines",
+    "selectedPipelines": "Selected pipelines",
+    "showEmpty": "Show even when empty",
+    "showHidden": "Show empty fields",
+    "hideEmpty": "Hide empty fields",
+    "options": "List options",
+    "option": "Option {number}",
+    "addOption": "Add option",
+    "multiple": "Allow multiple selections",
+    "min": "Minimum",
+    "max": "Maximum",
+    "precision": "Decimal places",
+    "extensions": "File extensions",
+    "fileSize": "Max size, MB",
+    "archived": "Archived",
+    "archive": "Archive",
+    "restore": "Restore",
+    "remove": "Remove",
+    "cancel": "Cancel",
+    "save": "Save",
+    "empty": "No custom fields yet.",
+    "loading": "Loading fields…",
+    "loadError": "Could not load field data.",
+    "saveError": "Could not save the field.",
+    "downloadError": "Could not download the file.",
+    "invalidSettings": "Check the name, selected pipelines and roles, list options, and number range.",
+    "invalidDateTime": "Enter a valid local date and time.",
+    "fileTooLarge": "The file exceeds the maximum size.",
+    "unavailablePipeline": "Unavailable pipeline",
+    "unavailableOption": "Unavailable option",
+    "unset": "Unset",
+    "yes": "Yes",
+    "no": "No",
+    "timezone": "Device time zone — {timezone}",
+    "STRING": "Text",
+    "LIST": "List",
+    "DATE": "Date",
+    "DATETIME": "Date and time",
+    "FILE": "File",
+    "NUMBER": "Number",
+    "BOOLEAN": "Yes/No"
+  },
   "settings": {
     "title": "Settings",
     "nav": {
+      "wazzupNav": "Wazzup",
+      "dealFields": "Deal fields",
       "groupWorkspace": "WORKSPACE",
       "language": "Language",
       "groupAccount": "ACCOUNT",
@@ -1181,7 +1264,78 @@
       "billing": "Plan & Billing",
       "invoices": "Invoice History",
       "notifications": "Notifications",
-      "integrations": "Integrations"
+      "integrations": "Integrations",
+      "channels": "Channels"
+    },
+    "wazzup": {
+      "addWhatsApp": "Add WhatsApp",
+      "addWaba": "Add WABA",
+      "refreshOAuthChannels": "Refresh channels",
+      "connectOAuth": "Connect Wazzup",
+      "oauthError": "Could not complete Wazzup sign-in. Try connecting again.",
+      "redirectIncoming": "Redirect incoming messages to this CRM",
+      "redirectDescription": "This Wazzup account has one destination for events. The previous integration will stop receiving events from this account. Past messages will not be transferred.",
+      "redirectConfirm": "Redirect",
+      "enableIncoming": "Enable incoming messages",
+      "webhook": {
+        "active": "Incoming messages enabled · CRM responded to the check",
+        "inactive": "Incoming messages are not configured",
+        "unreachable": "Subscription is enabled, but CRM did not respond to the check",
+        "conflict": "This Wazzup account already sends events to another destination.",
+        "unavailable": "Wazzup could not confirm the subscription status"
+      },
+      "connected": "Connected channel",
+      "disconnect": "Disconnect",
+      "apiKey": "Wazzup API key",
+      "find": "Check key and find channels",
+      "empty": "No active WhatsApp channels found.",
+      "select": "WhatsApp channel",
+      "save": "Connect",
+      "working": "Please wait…",
+      "error": "The Wazzup request failed. Check the key and channel availability.",
+      "chatError": "Unable to open Wazzup. Check the contact’s phone number and channel access.",
+      "check": "Check connection",
+      "replace": "Replace channel",
+      "cancel": "Cancel",
+      "openChats": "Wazzup chats",
+      "description": "Connect a WhatsApp number, check incoming message delivery, and set chat access for your team.",
+      "keyHint": "Copy the key from CRM Integration → API → More in your Wazzup account. Use the CRM integration key to open chats.",
+      "incoming": "Incoming messages",
+      "receivedDialogs": "Conversations received by CRM on this channel: {count}",
+      "channelState": {
+        "active": "Active in Wazzup",
+        "inactive": "Channel unavailable in Wazzup",
+        "unavailable": "Wazzup could not confirm the channel status"
+      },
+      "staff": "Employee chat access",
+      "staffHint": "Roles and the new-client setting apply to the selected Wazzup channel. Registering an employee sends their name and ID to Wazzup.",
+      "account": "Open Wazzup account",
+      "tokenHint": "To edit roles here, enter a Wazzup Partner API customer token. With the standard API key, assign roles under CRM Integration → Select Roles in Wazzup.",
+      "tokenUnavailable": "Wazzup did not return roles. Check or replace the token below.",
+      "tokenLabel": "Partner API customer token",
+      "enableRoles": "Enable role management",
+      "removeRolesToken": "Remove token from CRM",
+      "tokenError": "Could not connect to the Partner API. Check the token and access to the selected channel.",
+      "roles": {
+        "seller": "Sales rep",
+        "manager": "Supervisor",
+        "auditor": "Quality control"
+      },
+      "roleHints": {
+        "seller": "Can see and reply to conversations assigned to them.",
+        "manager": "Can see and reply to every conversation on this channel.",
+        "auditor": "Can read conversations."
+      },
+      "employeeRole": "Wazzup role for {name}",
+      "chooseRole": "Choose role",
+      "receiveNew": "Receives new clients",
+      "saveRole": "Save role",
+      "registerEmployee": "Add to Wazzup",
+      "registrationUnknown": "Registration unconfirmed",
+      "registered": "Registered in Wazzup",
+      "notRegistered": "Awaiting Wazzup registration",
+      "staffSaved": "Employee settings saved in Wazzup",
+      "staffError": "Wazzup could not save the changes. Check the connection."
     },
     "comingSoon": "This feature is under development",
     "workspace": {
@@ -1376,7 +1530,7 @@
         "validation": {
           "currentRequired": "Enter your current password.",
           "newMin": "Password must be at least 8 characters.",
-          "newComplexity": "Password must include uppercase and lowercase letters, a number, and a special character.",
+          "newComplexity": "Password must be at least 8 characters.",
           "confirmRequired": "Confirm your new password.",
           "confirmMismatch": "Passwords do not match.",
           "newSameAsCurrent": "New password must differ from the current one."
@@ -1595,6 +1749,7 @@
       "pipeline": "Pipeline",
       "contacts": "Contacts",
       "tasks": "My Tasks",
+      "team": "Team",
       "activities": "Activities",
       "chat": "Chat",
       "reports": "Reports",
@@ -1611,6 +1766,9 @@
     "ogTitle": "NSTORE — Multi-tenant SaaS CRM for SMBs",
     "ogDescription": "A smart CRM that helps grow revenue by 30%, with built-in AI analytics and sales workflow automation.",
     "keywords": "CRM, SaaS CRM, multi-tenant CRM, customer management, sales software, pipeline automation, Sales CRM, smart CRM, AI CRM, NSTORE"
+  },
+  "brandBook": {
+    "title": "NSTORE brand book"
   },
   "landing": {
     "nav": {
@@ -1844,6 +2002,9 @@
     "button": "Go to dashboard"
   },
   "errors": {
+    "DEAL_FIELD_FORBIDDEN": "You do not have permission to access this deal field.",
+    "DEAL_FIELD_NOT_FOUND": "This deal field is unavailable.",
+    "DEAL_FIELD_INVALID": "Check the field settings or value.",
     "unknown": "Something went wrong. Please try again.",
     "AUTH_COMPANY_NAME_TAKEN": "This company name is already taken. Please choose another.",
     "AUTH_EMAIL_TAKEN": "This email is already in use. Please choose another.",

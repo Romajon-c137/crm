@@ -13,6 +13,33 @@ export type DealStageTarget = { stageId: string; stage: DealStage }
 type DealClaim = { stageId: string; assignment: { ownerId: string } | { masterId: string } }
 export class DealStageRouteChangedError extends Error {}
 
+export async function resolveRoutedStageWith(
+  client: Pick<Prisma.TransactionClient, 'pipelineStage'>,
+  tenantId: string,
+  initialStageId: string,
+): Promise<DealStageTarget | null> {
+  const visited = new Set<string>()
+  let stageId = initialStageId
+  while (!visited.has(stageId)) {
+    visited.add(stageId)
+    const stage = await client.pipelineStage.findFirst({
+      where: { id: stageId, tenantId },
+      select: {
+        id: true,
+        kind: true,
+        legacyKey: true,
+        pipelineId: true,
+        outboundTunnel: { select: { targetStageId: true } },
+      },
+    })
+    if (!stage) return null
+    const nextStageId = stage.outboundTunnel?.targetStageId
+    if (!nextStageId) return { stageId: stage.id, stage: legacyDealStageFor(stage) }
+    stageId = nextStageId
+  }
+  return null
+}
+
 @Injectable()
 export class DealRepository {
   constructor(private readonly prismaService: PrismaService) {}
@@ -22,9 +49,9 @@ export class DealRepository {
     dateFrom?: string
     dateTo?: string
     search?: string
-    isPaid?: boolean
     // Opt-in: only the board hides archived deals.
     excludeArchived?: boolean
+    activeClientsOnly?: boolean
     pipelineId?: string
     defaultPipelineOnly?: boolean
     visibility?: Prisma.DealWhereInput
@@ -38,10 +65,16 @@ export class DealRepository {
             ? [{ OR: [{ stageId: null }, { pipelineStage: { pipeline: { isDefault: true } } }] }]
             : []),
           ...(filters?.visibility ? [filters.visibility] : []),
+          ...(filters?.activeClientsOnly
+            ? [{ OR: [
+                { pipelineStage: { kind: 'OPEN' as const } },
+                { stageId: null, stage: { notIn: ['CLOSED_WON' as const, 'CLOSED_LOST' as const] } },
+              ] }]
+            : []),
         ],
+        ...(filters?.activeClientsOnly && { contact: { deletedAt: null } }),
         ...(filters?.excludeArchived && { archivedAt: null }),
         ...(filters?.ownerId && { ownerId: filters.ownerId }),
-        ...(filters?.isPaid !== undefined && { isPaid: filters.isPaid }),
         ...((filters?.dateFrom || filters?.dateTo) && {
           closeDate: {
             ...(filters?.dateFrom && { gte: new Date(filters.dateFrom) }),
@@ -118,34 +151,7 @@ export class DealRepository {
   }
 
   async resolveRoutedStage(tenantId: string, initialStageId: string): Promise<DealStageTarget | null> {
-    return this.resolveRoutedStageWith(this.prismaService, tenantId, initialStageId)
-  }
-
-  private async resolveRoutedStageWith(
-    client: Pick<Prisma.TransactionClient, 'pipelineStage'>,
-    tenantId: string,
-    initialStageId: string,
-  ): Promise<DealStageTarget | null> {
-    const visited = new Set<string>()
-    let stageId = initialStageId
-    while (!visited.has(stageId)) {
-      visited.add(stageId)
-      const stage = await client.pipelineStage.findFirst({
-        where: { id: stageId, tenantId },
-        select: {
-          id: true,
-          kind: true,
-          legacyKey: true,
-          pipelineId: true,
-          outboundTunnel: { select: { targetStageId: true } },
-        },
-      })
-      if (!stage) return null
-      const nextStageId = stage.outboundTunnel?.targetStageId
-      if (!nextStageId) return { stageId: stage.id, stage: legacyDealStageFor(stage) }
-      stageId = nextStageId
-    }
-    return null
+    return resolveRoutedStageWith(this.prismaService, tenantId, initialStageId)
   }
 
   findFirstOpenStage(tenantId: string) {
@@ -192,7 +198,7 @@ export class DealRepository {
       return await this.prismaService.$transaction(async (tx) => {
         if (move) {
           await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id = ${current.tenantId} FOR UPDATE`
-          const target = await this.resolveRoutedStageWith(tx, current.tenantId, move.requested.stageId)
+          const target = await resolveRoutedStageWith(tx, current.tenantId, move.requested.stageId)
           if (!target || target.stageId !== move.target.stageId) throw new DealStageRouteChangedError()
           data = { ...data, ...target, ...move.claim?.assignment }
         }
@@ -267,7 +273,7 @@ export class DealRepository {
   ): Promise<Deal> {
     return this.prismaService.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id = ${tenantId} FOR UPDATE`
-      const currentTarget = await this.resolveRoutedStageWith(tx, tenantId, requestedTarget.stageId)
+      const currentTarget = await resolveRoutedStageWith(tx, tenantId, requestedTarget.stageId)
       if (!currentTarget || currentTarget.stageId !== authorizedTarget.stageId) {
         throw new DealStageRouteChangedError()
       }
@@ -282,13 +288,6 @@ export class DealRepository {
         },
         data: { stage: currentTarget.stage, stageId: currentTarget.stageId, ...claim?.assignment },
       })
-    })
-  }
-
-  updatePaymentStatus(dealId: string, isPaid: boolean) {
-    return this.prismaService.deal.update({
-      where: { id: dealId, deletedAt: null },
-      data: { isPaid },
     })
   }
 

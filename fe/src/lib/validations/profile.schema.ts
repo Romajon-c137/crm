@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { PASSWORD_COMPLEXITY_REGEX } from "./auth.schema";
 
 // Validation messages are stored as i18n keys (namespace
 // `settings.account.validation`); the component resolves them with
@@ -16,8 +15,7 @@ export const ChangePasswordFormSchema = z
     currentPassword: z.string().min(1, "currentRequired"),
     newPassword: z
       .string()
-      .min(8, "newMin")
-      .regex(PASSWORD_COMPLEXITY_REGEX, "newComplexity"),
+      .min(8, "newMin"),
     confirmPassword: z.string().min(1, "confirmRequired"),
   })
   .superRefine(({ currentPassword, newPassword, confirmPassword }, ctx) => {

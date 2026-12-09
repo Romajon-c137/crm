@@ -51,6 +51,12 @@ export const REDACT_PATHS = [
   '*.apiKey',
   'encryptedKey',
   '*.encryptedKey',
+  'encryptedRolesToken',
+  '*.encryptedRolesToken',
+  'oauthRefresh',
+  '*.oauthRefresh',
+  'WAZZUP_PARTNER_PASSWORD',
+  '*.WAZZUP_PARTNER_PASSWORD',
   // full-value secrets that live on the env / config object
   'DATABASE_URL',
   '*.DATABASE_URL',
@@ -132,6 +138,6 @@ export const pinoHttpOptions: PinoHttpOptions = {
   },
   // Health probes hit this endpoint constantly — don't log them.
   autoLogging: {
-    ignore: (req) => (req.url ?? '').startsWith('/health'),
+    ignore: (req) => /^\/(?:health|wazzup\/(?:webhook|oauth\/callback))(?:\/|\?|$)/.test(req.url ?? ''),
   },
 }

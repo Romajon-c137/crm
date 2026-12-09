@@ -148,9 +148,16 @@ export function ChatSocketProvider({ children }: { children: ReactNode }) {
     });
     socketRef.current = socket;
 
+    const refreshWorkspace = () => {
+      void queryClient.invalidateQueries({ queryKey: ["deals"] });
+      void queryClient.invalidateQueries({ queryKey: ["wazzup-clients"] });
+    };
+
     socket.on("connect", () => {
       toast.dismiss(CONNECTION_TOAST_ID);
+      refreshWorkspace();
     });
+    socket.on("workspaceDealsChanged", refreshWorkspace);
 
     socket.on("disconnect", (reason: Socket.DisconnectReason) => {
       // "io client disconnect" means we called socket.disconnect() ourselves

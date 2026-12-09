@@ -33,13 +33,13 @@ test("routes: match respects the segment boundary", () => {
 test("routes: regular screens and empty values are not desktop-only", () => {
   assert.equal(isDesktopOnlyRoute(""), false);
   assert.equal(isDesktopOnlyRoute("/"), false);
-  for (const path of ["/dashboard", "/pipeline", "/contacts", "/contacts/1", "/tasks", "/activities", "/chat", "/settings"]) {
+  for (const path of ["/dashboard", "/pipeline", "/contacts", "/contacts/1", "/tasks", "/activities", "/reports", "/chat", "/settings"]) {
     assert.equal(isDesktopOnlyRoute(path), false, path);
   }
 });
 
-test("routes: the initial list is /roles, /audit-logs, /reports", () => {
-  assert.deepEqual([...DESKTOP_ONLY_ROUTES].sort(), ["/audit-logs", "/reports", "/roles"]);
+test("routes: the initial list is /roles and /audit-logs", () => {
+  assert.deepEqual([...DESKTOP_ONLY_ROUTES].sort(), ["/audit-logs", "/roles"]);
   for (const route of DESKTOP_ONLY_ROUTES) assert.ok(route.startsWith("/") && !route.endsWith("/"), route);
 });
 

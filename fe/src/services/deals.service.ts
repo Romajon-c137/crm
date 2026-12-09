@@ -5,7 +5,6 @@ import {
   UpdateDealBodyType,
   UpdateDealCardBody,
   UpdateDealStageBodyType,
-  UpdateDealPaymentStatusBodyType,
   DealCard,
   DealDetail,
   BoardRes,
@@ -14,7 +13,7 @@ import {
 
 
 export const dealsService = {
-  getBoard: async (params?: { pipelineId?: string; ownerId?: string; dateFrom?: string; dateTo?: string; search?: string; isPaid?: boolean; includeArchived?: boolean }): Promise<BoardRes> => {
+  getBoard: async (params?: { pipelineId?: string; ownerId?: string; dateFrom?: string; dateTo?: string; search?: string; includeArchived?: boolean }): Promise<BoardRes> => {
     const res = await axiosInstance.get("deals/board", { params });
     return res.data;
   },
@@ -49,14 +48,6 @@ export const dealsService = {
     data: UpdateDealStageBodyType,
   ): Promise<DealCard> => {
     const res = await axiosInstance.patch(`deals/${id}/stage`, data);
-    return res.data;
-  },
-
-  updatePaymentStatus: async (
-    id: string,
-    data: UpdateDealPaymentStatusBodyType,
-  ): Promise<DealCard> => {
-    const res = await axiosInstance.patch(`deals/${id}/payment-status`, data);
     return res.data;
   },
 

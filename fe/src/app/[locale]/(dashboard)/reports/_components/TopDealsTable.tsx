@@ -1,5 +1,7 @@
 "use client";
 
+import { MobileFilterControls } from "@/components/mobile-filter-controls";
+import { Input } from "@/components/ui/input";
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslations, useLocale } from "next-intl";
@@ -31,6 +33,8 @@ export function TopDealsTable({ deals = [] }: TopDealsTableProps) {
   const t = useTranslations("reports.topDeals");
   const locale = useLocale();
   const shortValue = useShortValue();
+  const mobile = useTranslations("mobileWorkspace");
+  const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
 
   const FILTER_LABELS: Record<Filter, string> = {
@@ -42,11 +46,13 @@ export function TopDealsTable({ deals = [] }: TopDealsTableProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 5;
 
-  const filtered = filter === "all"
-    ? deals
-    : deals.filter((d) =>
-        filter === "won" ? d.stage === "CLOSED_WON" : d.stage === "CLOSED_LOST"
-      );
+  const searchTerm = search.trim().toLocaleLowerCase(locale);
+  const filtered = deals.filter((deal) =>
+    (filter === "all" || deal.stage === (filter === "won" ? "CLOSED_WON" : "CLOSED_LOST")) &&
+    (!searchTerm || [deal.name, deal.company, deal.owner.name].some(
+      (value) => value?.toLocaleLowerCase(locale).includes(searchTerm),
+    )),
+  );
 
   const totalItems = filtered.length;
   const totalPages = Math.ceil(totalItems / pageSize);
@@ -59,8 +65,8 @@ export function TopDealsTable({ deals = [] }: TopDealsTableProps) {
   return (
     <div className="bg-white dark:bg-card rounded-[10px] border border-[#E8E7E2] dark:border-border">
       {/* Card header */}
-      <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[#E8E7E2] dark:border-border">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-5 pb-4 max-md:p-2 border-b border-[#E8E7E2] dark:border-border">
+        <div className="max-md:hidden">
           <h3 className="text-[#1A1A18] dark:text-foreground" style={{ fontSize: 13, fontWeight: 600 }}>
             {t("title")}
           </h3>
@@ -69,12 +75,17 @@ export function TopDealsTable({ deals = [] }: TopDealsTableProps) {
           </p>
         </div>
 
-        {/* Filter pills */}
+        <Input type="search" value={search} onChange={(event) => {
+          setSearch(event.target.value);
+          setCurrentPage(1);
+        }} aria-label={mobile("searchDeals")} placeholder={mobile("searchDeals")}
+          className="min-w-0 max-md:h-11 max-md:flex-1 max-md:basis-24 md:ml-auto md:w-48" />
+        <MobileFilterControls active={filter !== "all"}>
         <div className="flex items-center gap-1 bg-[#F1EFE8] dark:bg-muted p-0.5 rounded-lg">
           {(["all", "won", "lost"] as Filter[]).map((f) => (
             <button
               key={f}
-              onClick={() => setFilter(f)}
+              onClick={() => { setFilter(f); setCurrentPage(1); }}
               className="px-3 h-7 rounded-md transition-all cursor-pointer whitespace-nowrap"
               style={{
                 fontSize: 12,
@@ -88,6 +99,7 @@ export function TopDealsTable({ deals = [] }: TopDealsTableProps) {
             </button>
           ))}
         </div>
+        </MobileFilterControls>
       </div>
 
       {/* Table */}

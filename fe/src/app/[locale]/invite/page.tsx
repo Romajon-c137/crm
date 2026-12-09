@@ -68,7 +68,7 @@ function InviteContent() {
       return;
     }
 
-    if (form.password.length < 6) {
+    if (form.password.length < 8) {
       setFormError(t("errorPasswordTooShort"));
       return;
     }

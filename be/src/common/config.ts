@@ -27,6 +27,12 @@ const ConfigSchema = z.object({
   PLATFORM_ADMIN_JWT_EXPIRES_IN: z.string().default('8h'),
 
   FRONTEND_URL: z.string(),
+  WAZZUP_CLIENT_ID: z.string().optional(),
+  WAZZUP_PARTNER_EMAIL: z.string().optional(),
+  WAZZUP_PARTNER_PASSWORD: z.string().optional(),
+  PUSH_VAPID_SUBJECT: z.string().optional(),
+  PUSH_VAPID_PUBLIC_KEY: z.string().optional(),
+  PUSH_VAPID_PRIVATE_KEY: z.string().optional(),
   VERCEL_PREVIEW_PREFIX: z.string().optional(),
   COOKIE_DOMAIN: z.string().optional(),
   NODE_ENV: z.string(),

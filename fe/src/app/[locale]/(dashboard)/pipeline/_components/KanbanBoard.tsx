@@ -5,7 +5,7 @@ import { Archive, Check, X, Loader2 } from "lucide-react";
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
+  MouseSensor,
   useSensor,
   useSensors,
   useDroppable,
@@ -32,7 +32,9 @@ import {
 import { isDealArchived } from "@/lib/dealArchive";
 import { useAbility } from "@/hooks/useAbility";
 import { useDealDeadlineDay } from "@/hooks/useDealDeadlineDay";
-import { useStageLabel } from "@/hooks/usePipelineStages";
+import { usePipelineStages, useStageLabel } from "@/hooks/usePipelineStages";
+import { usePipelines } from "@/hooks/usePipelines";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { needsArchiveConfirm } from "@/lib/dealArchive";
 import type { BoardColumnStage, Deal } from "./types";
@@ -93,7 +95,6 @@ export function KanbanBoard({
   dateFrom,
   dateTo,
   search,
-  isPaid,
   includeArchived,
   inProgressOnly = false,
   onAddDeal,
@@ -103,7 +104,6 @@ export function KanbanBoard({
   dateFrom?: string;
   dateTo?: string;
   search?: string;
-  isPaid?: boolean;
   includeArchived?: boolean;
   inProgressOnly?: boolean;
   // stageId of the column; without it the create form picks the first open stage
@@ -112,9 +112,13 @@ export function KanbanBoard({
   const t = useTranslations("pipeline");
   const tCommon = useTranslations("common");
   const { columns, moveDeal, reorderDeal } = useDealPipelineStore();
-  const { data, isLoading, isError, error } = useGetPipeline({ pipelineId, ownerId, dateFrom, dateTo, search, isPaid, includeArchived });
+  const { data, isLoading, isError, error } = useGetPipeline({ pipelineId, ownerId, dateFrom, dateTo, search, includeArchived });
   const updateDealStage = useUpdateDealStage();
   const stageLabel = useStageLabel();
+  const { data: pipelines, isPending: pipelinesPending } = usePipelines();
+  const studentPipeline = pipelines?.find(({ name }) => name.trim().toLowerCase() === "студенты");
+  const studentStages = usePipelineStages(studentPipeline?.id);
+  const [studentDrop, setStudentDrop] = useState<{ id: string; from: string } | null>(null);
 
   const [activeDeal, setActiveDeal] = useState<Deal | null>(null);
   const today = useDealDeadlineDay();
@@ -153,13 +157,12 @@ export function KanbanBoard({
   };
 
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    useSensor(MouseSensor, {
       activationConstraint: { distance: 8 },
     }),
     useSensor(TouchSensor, {
       activationConstraint: {
-        distance: 10,
-        delay: 150,
+        delay: 300,
         tolerance: 5,
       },
     }),
@@ -290,6 +293,14 @@ export function KanbanBoard({
       return;
     }
 
+    if (originStage !== overId && outcomeColumns.some(({ stage }) =>
+      stage.id === overId && stage.kind === "OPEN" && stage.hiddenWhenWorking && stage.name.trim().toLowerCase() === "студент"
+    )) {
+      restoreDragPreview(dealId, originStage);
+      setStudentDrop({ id: dealId, from: originStage });
+      return;
+    }
+
     if (isStageId(overId)) {
       // Drop into column header/empty area
       const toStage = overId;
@@ -341,7 +352,13 @@ export function KanbanBoard({
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
-      <div className="flex h-full min-h-0 flex-col">
+      <div
+        className="flex h-full min-h-0 flex-col"
+        onTouchEndCapture={(event) => {
+          // Releasing a dragged card must not also follow its link.
+          if (activeDeal && event.cancelable) event.preventDefault();
+        }}
+      >
         <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
           <div className="flex h-full min-w-full items-start gap-4">
             {visibleColumns.map((column) => (
@@ -406,6 +423,36 @@ export function KanbanBoard({
         }}
         onConfirm={handleArchiveConfirm}
       />
+
+      <AlertDialog open={!!studentDrop} onOpenChange={(open) => { if (!open && !updateDealStage.isPending) setStudentDrop(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("studentRoute.title")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("studentRoute.description")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="grid max-h-64 gap-2 overflow-y-auto">
+            {pipelinesPending || (studentPipeline && studentStages.isLoading) ? (
+              <p role="status" className="text-sm text-muted-foreground">{tCommon("loading")}</p>
+            ) : studentPipeline && studentStages.stages.some(({ kind }) => kind === "OPEN") ? (
+              studentStages.stages.filter(({ kind }) => kind === "OPEN").map((stage) => (
+                <Button key={stage.id} type="button" variant="outline" className="justify-start"
+                  disabled={updateDealStage.isPending} onClick={() => {
+                    if (!studentDrop) return;
+                    updateDealStage.mutate({ ...studentDrop, to: stage.id, data: { stageId: stage.id } },
+                      { onSuccess: () => setStudentDrop(null) });
+                  }}>
+                  {stageLabel(stage)}
+                </Button>
+              ))
+            ) : (
+              <p className="text-sm text-muted-foreground">{t("studentRoute.unavailable")}</p>
+            )}
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={updateDealStage.isPending}>{tCommon("cancel")}</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={!!deletingDeal} onOpenChange={(open) => {
         if (!open) setDeletingDeal(null);

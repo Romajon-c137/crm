@@ -1,4 +1,6 @@
 "use client";
+import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
+import { disableWorkspacePush } from "@/lib/workspace-push";
 import {
   ForgotPasswordBodyType,
   LoginBodyType,
@@ -16,7 +18,7 @@ import { Locale } from "@/i18n/routing";
 import { toast } from "sonner";
 
 export const useLogin = () => {
-  const router = useRouter();
+  const router = useLocaleRouter();
   const t = useTranslations("auth.toasts");
   const getApiError = useApiError();
 
@@ -27,7 +29,7 @@ export const useLogin = () => {
 
     onSuccess: () => {
       toast.success(t("loginSuccess"));
-      router.push("/dashboard");
+      router.push(window.innerWidth < MOBILE_BREAKPOINT ? "/pipeline" : "/dashboard");
     },
 
     onError: (error: ApiError) => {
@@ -41,7 +43,8 @@ export const useLogout = () => {
   const t = useTranslations("auth.toasts");
 
   return useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
+      await disableWorkspacePush().catch(() => undefined);
       return authService.logout();
     },
     onSuccess: () => {

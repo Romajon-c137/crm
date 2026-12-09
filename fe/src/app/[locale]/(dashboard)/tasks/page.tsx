@@ -34,20 +34,20 @@ export default function TasksPage() {
 
   return (
     <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
-      <div className="px-6 pt-6 pb-4 border-b border-border shrink-0">
+      <div className="px-6 pt-6 pb-4 max-md:p-3 border-b border-border shrink-0">
         <div className="flex items-center gap-2">
           <ListTodo size={18} className="text-primary" />
           <h1 className="text-foreground" style={{ fontSize: 18, fontWeight: 700 }}>
             {t("title")}
           </h1>
         </div>
-        <p className="text-muted-foreground mt-1" style={{ fontSize: 13 }}>
+        <p className="text-muted-foreground mt-1 max-md:hidden" style={{ fontSize: 13 }}>
           {t("subtitle")}
         </p>
       </div>
 
       <div className="flex-1 overflow-y-auto bg-[#F8F8F7] dark:bg-background">
-        <div className="mx-auto p-6" style={{ maxWidth: 900 }}>
+        <div className="mx-auto p-2 md:p-6" style={{ maxWidth: 900 }}>
           <div className="bg-white dark:bg-card rounded-xl border border-border overflow-hidden">
             <MyTasksTable tasks={tasks} isLoading={isLoading} onToggleDone={handleToggleDone} />
           </div>

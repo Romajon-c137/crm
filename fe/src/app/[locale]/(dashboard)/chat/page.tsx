@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ArrowLeft } from "lucide-react";
 import { useChannels } from "@/hooks/useChat";
@@ -11,26 +12,44 @@ import MessageComposer from "./_components/MessageComposer";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PHONE_MEDIA_QUERY } from "@/lib/viewport";
+import { ClientChats } from "./_components/ClientChats";
 
 export default function ChatPage() {
+  const t = useTranslations("chat.clients");
+  const requestedChannel = useSearchParams().get("channel");
+  return <ChatTabs key={requestedChannel ?? ""} requestedChannel={requestedChannel} title={t("title")} team={t("team")} />;
+}
+
+function ChatTabs({ requestedChannel, title, team }: { requestedChannel: string | null; title: string; team: string }) {
+  const [tab, setTab] = useState<"clients" | "team">(requestedChannel ? "team" : "clients");
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex shrink-0 gap-2 border-b bg-background px-3 py-2">
+        <Button size="sm" variant={tab === "clients" ? "default" : "ghost"} onClick={() => setTab("clients")} aria-pressed={tab === "clients"}>{title}</Button>
+        <Button size="sm" variant={tab === "team" ? "default" : "ghost"} onClick={() => setTab("team")} aria-pressed={tab === "team"}>{team}</Button>
+      </div>
+      {tab === "clients" ? <ClientChats /> : <TeamChat requestedChannel={requestedChannel} />}
+    </div>
+  );
+}
+
+function TeamChat({ requestedChannel }: { requestedChannel: string | null }) {
   const t = useTranslations("chat");
   const { data: channels } = useChannels();
-  const [selectedChannelId, setSelectedChannelId] = useState<string | undefined>(
+  const [pickedChannelId, setSelectedChannelId] = useState<string | undefined>(
     undefined,
   );
+  const selectedChannelId = pickedChannelId ??
+    channels?.find((channel) => channel.id === requestedChannel)?.id ??
+    channels?.[0]?.id;
   // Phones (< md) show one column: the channel list, or the open channel after
   // a tap on it. Only CSS reads this, so desktop always shows both columns.
   // Kept apart from selectedChannelId, which the effect below auto-fills.
-  const [isMobileChannelOpen, setIsMobileChannelOpen] = useState(false);
+  const [isMobileChannelOpen, setIsMobileChannelOpen] = useState(!!requestedChannel);
   const { joinChannel, setActiveChannelId, markChannelRead } =
     useChatSocketContext();
 
-  // Default to the first channel once the list loads, if nothing picked yet.
-  useEffect(() => {
-    if (!selectedChannelId && channels && channels.length > 0) {
-      setSelectedChannelId(channels[0].id);
-    }
-  }, [channels, selectedChannelId]);
+
 
   useEffect(() => {
     if (!selectedChannelId) return;
@@ -67,7 +86,7 @@ export default function ChatPage() {
   }, [selectedChannelId, isMobileChannelOpen, setActiveChannelId, markChannelRead]);
 
   const selectedChannel = channels?.find((c) => c.id === selectedChannelId);
-  const showChannelOnMobile = isMobileChannelOpen && !!selectedChannelId;
+  const showChannelOnMobile = isMobileChannelOpen && !!selectedChannelId && (!requestedChannel || Boolean(pickedChannelId) || selectedChannelId === requestedChannel);
 
   return (
     <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">

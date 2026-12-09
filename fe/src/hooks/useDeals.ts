@@ -13,7 +13,6 @@ import {
   UpdateDealBodyType,
   UpdateDealCardBody,
   UpdateDealStageBodyType,
-  UpdateDealPaymentStatusBodyType,
 } from "@/lib/validations/deals.schema";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -24,8 +23,8 @@ import { toast } from "sonner";
 // ─────────────────────────────────────────
 export const dealKeys = {
   all: ["deals"] as const,
-  pipeline: (ownerId?: string, dateFrom?: string, dateTo?: string, search?: string, isPaid?: boolean, includeArchived?: boolean, pipelineId?: string) =>
-    [...dealKeys.all, "pipeline", ownerId, dateFrom, dateTo, search, isPaid, includeArchived, pipelineId] as const,
+  pipeline: (ownerId?: string, dateFrom?: string, dateTo?: string, search?: string, includeArchived?: boolean, pipelineId?: string) =>
+    [...dealKeys.all, "pipeline", ownerId, dateFrom, dateTo, search, includeArchived, pipelineId] as const,
   details: () => [...dealKeys.all, "detail"] as const,
   detail: (id: string) => [...dealKeys.details(), id] as const,
   history: (id: string) => [...dealKeys.detail(id), "history"] as const,
@@ -34,7 +33,7 @@ export const dealKeys = {
 // ─────────────────────────────────────────
 // GET PIPELINE — fetch board columns (GET /deals/board) and sync to Zustand
 // ─────────────────────────────────────────
-export const useGetPipeline = (params?: { pipelineId?: string; ownerId?: string; dateFrom?: string; dateTo?: string; search?: string; isPaid?: boolean; includeArchived?: boolean }) => {
+export const useGetPipeline = (params?: { pipelineId?: string; ownerId?: string; dateFrom?: string; dateTo?: string; search?: string; includeArchived?: boolean }) => {
   const t = useTranslations("pipeline");
 
   const { setBoard, setLoading, setError } = useDealPipelineStore(
@@ -46,7 +45,7 @@ export const useGetPipeline = (params?: { pipelineId?: string; ownerId?: string;
   )
 
   const query = useQuery({
-    queryKey: dealKeys.pipeline(params?.ownerId, params?.dateFrom, params?.dateTo, params?.search, params?.isPaid, params?.includeArchived, params?.pipelineId),
+    queryKey: dealKeys.pipeline(params?.ownerId, params?.dateFrom, params?.dateTo, params?.search, params?.includeArchived, params?.pipelineId),
     queryFn: () => dealsService.getBoard(params),
     staleTime: 30_000,
   });
@@ -163,28 +162,6 @@ export const useUpdateDeal = (dealId: string) => {
 };
 
 // ─────────────────────────────────────────
-// UPDATE DEAL PAYMENT STATUS (isPaid)
-// ─────────────────────────────────────────
-export const useUpdateDealPaymentStatus = (dealId: string) => {
-  const queryClient = useQueryClient();
-  const t = useTranslations("pipeline.toasts");
-  const getApiError = useApiError();
-
-  return useMutation({
-    mutationFn: (data: UpdateDealPaymentStatusBodyType) =>
-      dealsService.updatePaymentStatus(dealId, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [...dealKeys.all, "pipeline"] });
-      queryClient.invalidateQueries({ queryKey: dealKeys.detail(dealId) });
-      toast.success(t("paymentStatusSuccess"));
-    },
-    onError: (error: ApiError) => {
-      toast.error(getApiError(error, t("paymentStatusError")));
-    },
-  });
-};
-
-// ─────────────────────────────────────────
 // DELETE DEAL (soft delete)
 // ─────────────────────────────────────────
 export const useDeleteDeal = () => {
@@ -236,6 +213,7 @@ const useSetDealsArchived = (archived: boolean) => {
     onSuccess: ({ updated }) => {
       queryClient.invalidateQueries({ queryKey: dealKeys.all });
       queryClient.invalidateQueries({ queryKey: contactKeys.all });
+      queryClient.invalidateQueries({ queryKey: ["wazzup-clients"] });
       if (updated === 0) {
         toast.info(t("unchanged"));
         return;
@@ -321,6 +299,7 @@ export const useUpdateDealCard = (dealId: string) => {
         queryClient.invalidateQueries({ queryKey: contactKeys.all }),
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
         queryClient.invalidateQueries({ queryKey: ["reports"] }),
+        queryClient.invalidateQueries({ queryKey: ["wazzup-clients"] }),
       ]);
       toast.success(t("updateSuccess"));
     },

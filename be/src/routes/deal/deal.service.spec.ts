@@ -5,7 +5,7 @@ import { PrismaService } from 'src/common/services/prisma.service'
 import { PrismaClientKnownRequestError } from '../../../generated/prisma-client/internal/prismaNamespace'
 import { DealService } from './deal.service'
 import { DealRepository } from './deal.repo'
-import { CreateDealResSchema, DealCardSchema, GetDealResSchema, UpdateDealResSchema } from './deal.model'
+import { CreateDealResSchema, DealCardSchema, GetDealResSchema, UpdateDealCardBodySchema, UpdateDealResSchema } from './deal.model'
 
 // ai.service -> ai.queue opens a Redis connection at import time; not needed here.
 jest.mock('../ai/ai.service', () => ({ AiService: class {} }))
@@ -67,7 +67,6 @@ const deal = (stage: string, ownerId: string, stageId: string | null = stageIdBy
     value: 100,
     stage,
     stageId,
-    isPaid: false,
     closeDate: null,
     note: null,
     createdAt: new Date(Date.UTC(2026, 0, seq)),
@@ -92,6 +91,10 @@ const DEALS = [
 ]
 
 describe('DealService board vs pipeline', () => {
+  it('rejects the removed payment field in card updates', () => {
+    expect(UpdateDealCardBodySchema.safeParse({ title: 'Renamed', isPaid: true }).success).toBe(false)
+  })
+
   let service: DealService
   const dealRepo = {
     // Emulates the DB-side ownerId filter so visibility is observable.
@@ -114,6 +117,23 @@ describe('DealService board vs pipeline', () => {
       caslAbilityFactory as never,
       pipelineStagesRepo as never,
     )
+  })
+
+  it('lists each active client once, using only deals the employee can open', async () => {
+    caslAbilityFactory.createForUser.mockResolvedValue(salesRepAbility())
+    const inaccessible = deal('PROSPECT', ADMIN.userId)
+    const accessible = deal('QUALIFIED', SALES_REP.userId)
+    const duplicate = deal('PROSPECT', SALES_REP.userId)
+    dealRepo.findAllByTenant.mockResolvedValueOnce([inaccessible, accessible, duplicate])
+
+    await expect(service.getActiveChatClients(SALES_REP)).resolves.toEqual([
+      { id: accessible.contact.id, name: accessible.contact.name, phone: null, dealId: accessible.id },
+    ])
+    expect(dealRepo.findAllByTenant).toHaveBeenCalledWith({
+      ownerId: SALES_REP.userId,
+      excludeArchived: true,
+      activeClientsOnly: true,
+    })
   })
 
   it('on the 5 default stages gives the same deals per column as the pipeline per key', async () => {
@@ -207,13 +227,12 @@ describe('DealService board vs pipeline', () => {
       dateFrom: '2026-01-01',
       dateTo: '2026-02-01',
       search: 'acme',
-      isPaid: 'true' as const,
     }
 
     await service.getPipleline(TENANT, ADMIN, query)
     await service.getBoard(TENANT, ADMIN, query)
 
-    const expected = { ownerId: 'rep-1', dateFrom: '2026-01-01', dateTo: '2026-02-01', search: 'acme', isPaid: true }
+    const expected = { ownerId: 'rep-1', dateFrom: '2026-01-01', dateTo: '2026-02-01', search: 'acme' }
     expect(dealRepo.findAllByTenant).toHaveBeenNthCalledWith(1, expected)
     // The board alone hides archived deals.
     expect(dealRepo.findAllByTenant).toHaveBeenNthCalledWith(2, {
@@ -273,7 +292,6 @@ const EXISTING_DEAL = {
   value: 100,
   stage: 'QUALIFIED',
   stageId: 's-qualified',
-  isPaid: false,
   closeDate: null,
   note: null,
   createdAt: new Date(Date.UTC(2026, 0, 1)),
@@ -324,7 +342,6 @@ const buildDb = (stages: Row[] = DEFAULT_WRITE_STAGES) => {
         Promise.resolve({
           id: 'deal-new',
           tenantId: TENANT,
-          isPaid: false,
           createdAt: new Date(),
           updatedAt: new Date(),
           deletedAt: null,
@@ -748,7 +765,7 @@ describe('DealService writes deals into pipeline stages', () => {
     })
 
     it('cannot change stage or stageId (or other non-editable columns) around the dual write', async () => {
-      const body = { title: 'Renamed', stage: 'CLOSED_WON', stageId: 's-won', isPaid: true, tenantId: OTHER_TENANT }
+      const body = { title: 'Renamed', stage: 'CLOSED_WON', stageId: 's-won', tenantId: OTHER_TENANT }
 
       await service.update('deal-1', TENANT, body, ADMIN)
 
@@ -1021,7 +1038,7 @@ describe('deal responses', () => {
 
   it('create/update responses add stageId and keep every old field', () => {
     const parsed = CreateDealResSchema.parse(row)
-    expect(parsed).toMatchObject({ stageId: 's-qualified', stage: 'QUALIFIED', title: 'Existing', isPaid: false })
+    expect(parsed).toMatchObject({ stageId: 's-qualified', stage: 'QUALIFIED', title: 'Existing' })
     expect(UpdateDealResSchema.parse({ ...row, stageId: null }).stageId).toBeNull()
   })
 
@@ -1093,16 +1110,16 @@ describe('DealService card edits and history', () => {
     ability.createForUser.mockResolvedValue(adminAbility())
   })
 
-  it('passes fields, stage and payment to one write after resolving the stage', async () => {
+  it('passes fields and stage to one write after resolving the stage', async () => {
     dealRepo.findStageById.mockResolvedValue({ id: 'custom', kind: 'OPEN', legacyKey: null })
     dealRepo.resolveRoutedStage.mockResolvedValue({ stageId: 'custom', stage: 'PROSPECT' })
     dealRepo.saveCard.mockResolvedValue({ ...current, title: 'Renamed' })
 
-    await service.updateCard(current.id, TENANT, { title: 'Renamed', stageId: 'custom', isPaid: true }, ADMIN)
+    await service.updateCard(current.id, TENANT, { title: 'Renamed', stageId: 'custom' }, ADMIN)
 
     expect(dealRepo.saveCard).toHaveBeenCalledWith(
       current,
-      expect.objectContaining({ title: 'Renamed', isPaid: true }),
+      expect.objectContaining({ title: 'Renamed' }),
       expect.any(Function),
       expect.objectContaining({ target: { stageId: 'custom', stage: 'PROSPECT' } }),
     )
@@ -1147,13 +1164,6 @@ describe('DealService card edits and history', () => {
     dealRepo.findStageById.mockResolvedValueOnce({ id: 'custom', kind: 'OPEN', legacyKey: null })
 
     await expect(service.updateCard(current.id, TENANT, { stageId: 'custom' }, ADMIN)).rejects.toMatchObject({
-      status: HttpStatus.FORBIDDEN,
-    })
-    expect(dealRepo.saveCard).not.toHaveBeenCalled()
-  })
-
-  it('rejects payment changes from other roles even when they can update the deal', async () => {
-    await expect(service.updateCard(current.id, TENANT, { isPaid: true }, SALES_REP)).rejects.toMatchObject({
       status: HttpStatus.FORBIDDEN,
     })
     expect(dealRepo.saveCard).not.toHaveBeenCalled()

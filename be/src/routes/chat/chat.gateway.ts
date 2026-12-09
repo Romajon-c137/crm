@@ -8,6 +8,7 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets'
+import { WORKSPACE_DEAL_EVENT, WorkspaceDealEvent } from '../workspace-push/workspace-event'
 import { OnEvent } from '@nestjs/event-emitter'
 import { Server, Socket } from 'socket.io'
 import { ClsService } from 'nestjs-cls'
@@ -29,6 +30,10 @@ import { SESSION_REVOKED_CHANNEL } from 'src/common/services/session-revocation.
 
 function channelRoom(tenantId: string, channelId: string) {
   return `tenant_${tenantId}_channel_${channelId}`
+}
+
+function workspaceRoom(tenantId: string) {
+  return `workspace:${tenantId}`
 }
 
 // Push-only layer on top of the REST chat API (chat.controller.ts /
@@ -96,6 +101,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
     try {
       user = await this.wsJwtGuard.authenticate(client)
       client.data.user = user
+      await client.join(workspaceRoom(user.tenantId))
     } catch (error) {
       this.logger.warn(`WS handshake rejected: ${error instanceof Error ? error.message : 'invalid token'}`)
       client.emit('error', { message: 'Unauthorized' })
@@ -192,6 +198,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
     // endpoint (see chat.service.ts).
   }
 
+  @OnEvent(WORKSPACE_DEAL_EVENT)
+  handleWorkspaceDeal({ tenantId }: WorkspaceDealEvent) {
+    this.server.to(workspaceRoom(tenantId)).emit('workspaceDealsChanged')
+  }
+
   @OnEvent(MESSAGE_CREATED_EVENT)
   handleMessageCreated(message: MessageBaseType) {
     const roomName = channelRoom(message.tenantId, message.channelId)
@@ -221,6 +232,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
     try {
       const user = await this.wsJwtGuard.authenticate(client)
       client.data.user = user
+      await client.join(workspaceRoom(user.tenantId))
       return user
     } catch {
       client.emit('error', { message: 'Unauthorized' })

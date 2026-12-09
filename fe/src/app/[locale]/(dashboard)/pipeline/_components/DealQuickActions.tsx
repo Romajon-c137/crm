@@ -1,12 +1,13 @@
 import { useTranslations } from "next-intl";
 import { MessageCircle, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { buildTelHref, buildWhatsAppHref } from "@/lib/dealQuickActions";
+import { useClientCall } from "@/hooks/useClientCall";
+import { buildWhatsAppHref } from "@/lib/dealQuickActions";
 import type { DealDetail } from "./types";
 
 export function DealQuickActions({ deal }: { deal: DealDetail }) {
   const t = useTranslations("pipeline");
-  const telHref = buildTelHref(deal.contact.phone);
+  const { href: telHref } = useClientCall(deal.contact.phone);
   const whatsAppHref = buildWhatsAppHref(deal.contact.phone);
   if (!telHref) return null;
 

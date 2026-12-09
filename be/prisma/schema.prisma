@@ -33,6 +33,7 @@ model Tenant {
   roles       Role[]
   activities  Activity[]
   contacts    Contact[]
+  dealFields  DealField[]
   deals       Deal[]
   invitations Invitation[]
   kpiTargets  KpiTarget[]
@@ -43,7 +44,44 @@ model Tenant {
   pipelineStages PipelineStage[]
   pipelines Pipeline[]
   aiCredential   TenantAiCredential?
+  wazzupConnection TenantWazzupConnection?
+  wazzupDialogs WazzupInboundDialog[]
+  wazzupChatPreviews WazzupChatPreview[]
   contactImportBatches ContactImportBatch[]
+}
+
+model TenantWazzupConnection {
+  tenantId String @id
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  encryptedKey String
+  encryptedRolesToken String?
+  oauthRefresh String?
+  oauthExpiresAt DateTime?
+  channelId String
+  phone String
+}
+
+model WazzupInboundDialog {
+  tenantId String
+  channelId String
+  phone String
+  avatarUrl String?
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, channelId, phone])
+}
+
+model WazzupChatPreview {
+  tenantId String
+  channelId String
+  phone String
+  messageId String
+  sentAt DateTime
+  text String?
+  deleted Boolean @default(false)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, channelId, phone])
 }
 
 model User {
@@ -77,6 +115,7 @@ model User {
   channelMemberships ChannelMember[]
   sentMessages       Message[]
 
+  pushSubscriptions WorkspacePushSubscription[]
   updatedAiCredentials TenantAiCredential[] @relation("TenantAiCredentialUpdatedBy")
 
   @@unique([tenantId, id])
@@ -201,7 +240,6 @@ model Deal {
   // Expand step of custom pipeline stages: written alongside `stage` (dual
   // write), nullable until every reader is switched over. Reads still use `stage`.
   stageId       String?
-  isPaid        Boolean        @default(false)
   deadline      DateTime?      @db.Date
   closeDate     DateTime?
   note          String?
@@ -219,7 +257,9 @@ model Deal {
   tenant        Tenant         @relation(fields: [tenantId], references: [id])
   pipelineStage PipelineStage? @relation(fields: [stageId], references: [id], onDelete: Restrict)
   tasks         Task[]
+  fieldValues   DealFieldValue[]
 
+  @@unique([tenantId, id])
   @@unique([tenantId, number])
   @@index([tenantId])
   @@index([tenantId, stage])
@@ -551,4 +591,40 @@ enum AiProvider {
   OPENAI
   GROQ
   ANTHROPIC
+}
+
+model DealField {
+  id       String           @id @default(cuid())
+  tenantId String
+  config   Json
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  values   DealFieldValue[]
+
+  @@unique([tenantId, id])
+}
+
+model DealFieldValue {
+  tenantId String
+  dealId   String
+  fieldId  String
+  value    Json?
+  fileName String?
+  fileData Bytes?
+  deal     Deal      @relation(fields: [tenantId, dealId], references: [tenantId, id], onDelete: Cascade)
+  field    DealField @relation(fields: [tenantId, fieldId], references: [tenantId, id], onDelete: Cascade)
+
+  @@id([tenantId, dealId, fieldId])
+  @@index([tenantId, fieldId])
+}
+
+
+model WorkspacePushSubscription {
+  endpoint String @id
+  tenantId String
+  userId   String
+  p256dh   String
+  auth     String
+  user     User @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, userId])
 }

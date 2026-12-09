@@ -10,13 +10,13 @@ import { Link } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
 import { StageBadge } from "@/components/ui/StageBadge";
 import { ArchivedBadge } from "@/components/ui/ArchivedBadge";
-import { PaymentStatusBadge } from "@/components/ui/PaymentStatusBadge";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/helper";
 import { isDealArchived } from "@/lib/dealArchive";
-import { buildTelHref } from "@/lib/dealQuickActions";
+import { useClientCall } from "@/hooks/useClientCall";
 import { formatAddressLine } from "@/lib/addressLine";
 import type { Deal } from "./types";
+import { useRecentDeal } from "@/hooks/useRecentDealVisit";
 
 // Phone-only (< md) card of the pipeline list view. The whole card opens the
 // deal through a stretched link on the title (no nested links, the browser
@@ -33,10 +33,12 @@ export function DealMobileCard({
   const { data: me } = useMe();
   const { contact } = deal;
   const addressLine = formatAddressLine(contact.address, contact.city);
-  const telHref = buildTelHref(contact.phone);
+  const { href: telHref } = useClientCall(contact.phone);
+  const recent = useRecentDeal((state) => state.id === deal.id && deal.canOpen !== false);
 
   return (
     <li
+      data-recent-deal={recent || undefined}
       className={cn(
         "relative flex flex-col gap-1.5 px-3 py-3 active:bg-muted/40",
         isDealArchived(deal) && "opacity-60",
@@ -82,11 +84,10 @@ export function DealMobileCard({
         </p>
       ) : null}
 
-      {/* Row 4: close date, payment status (read-only), call */}
+      {/* Row 4: close date and call */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
           <span className="min-w-0 truncate">{closeDateLabel}</span>
-          <PaymentStatusBadge isPaid={deal.isPaid} className="shrink-0" />
           {isDealArchived(deal) && <ArchivedBadge className="shrink-0" />}
         </div>
         {telHref ? (

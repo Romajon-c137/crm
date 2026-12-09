@@ -1,6 +1,6 @@
 import React from "react";
 import Image from "next/image";
-import logoImg from "@/app/favicon.ico";
+import logoImg from "@/public/logo.svg";
 
 export function NstoreLogo() {
   return (
@@ -11,7 +11,7 @@ export function NstoreLogo() {
         width={28}
         height={28}
         unoptimized
-        className="rounded-lg shrink-0"
+        className="shrink-0"
       />
       <span
         className="tracking-[-0.025em] text-foreground"

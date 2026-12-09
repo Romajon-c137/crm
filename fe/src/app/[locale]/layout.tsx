@@ -6,7 +6,6 @@ import { getTranslations } from "next-intl/server";
 import "@/app/globals.css";
 import { Toaster } from "@/components/ui/sonner";
 import { QueryProvider } from "./providers/queryProvider";
-import { ThemeProvider } from "next-themes";
 import { Analytics } from '@vercel/analytics/next';
 import { SpeedInsights } from "@vercel/speed-insights/next"
 import { routing } from "@/i18n/routing";
@@ -71,8 +70,8 @@ export async function generateMetadata({
       creator: "@nstore",
     },
     icons: {
-      icon: "/favicon.ico",
-      shortcut: "/favicon.ico",
+      icon: "/logo.svg",
+      shortcut: "/logo.svg",
       apple: "/favicon/apple-touch-icon.png",
     },
   };
@@ -100,14 +99,10 @@ export default async function RootLayout({
         className={`${geistInter.variable} ${geistMono.variable} antialiased`}
       >
         <NextIntlClientProvider>
-          <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-            <QueryProvider>
-                {children}
-            </QueryProvider>
-            <Toaster position="top-right" richColors />
-            <Analytics />
-            <SpeedInsights/>
-          </ThemeProvider>
+          <QueryProvider>{children}</QueryProvider>
+          <Toaster position="top-right" richColors />
+          <Analytics />
+          <SpeedInsights/>
         </NextIntlClientProvider>
       </body>
     </html>

@@ -23,6 +23,8 @@ import { DashboardModule } from './routes/dashboard/dashboard.module'
 import { ReportsModule } from './routes/reports/reports.module'
 import { AiModule } from './routes/ai/ai.module'
 import { AiSettingsModule } from './routes/ai-settings/ai-settings.module'
+import { WorkspacePushModule } from './routes/workspace-push/workspace-push.module'
+import { WazzupModule } from './routes/wazzup/wazzup.module'
 import { TenantInterceptor } from './common/interceptors/tenant.interceptor'
 import { AuditLogsModule } from './routes/audit-logs/audit-logs.module'
 import { HealthModule } from './routes/health/health.module'
@@ -51,6 +53,8 @@ import { EventEmitterModule } from '@nestjs/event-emitter'
     ReportsModule,
     AiModule,
     AiSettingsModule,
+    WazzupModule,
+    WorkspacePushModule,
     AuditLogsModule,
     HealthModule,
     InternalModule,

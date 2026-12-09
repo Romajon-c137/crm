@@ -145,7 +145,7 @@ export default function ImportExcelDialog({ isOpen, onOpenChange }: ImportExcelD
       { key: "channel", synonyms: ["Channel", "Канал", "Категория", "Category"] },
       { key: "ownerEmail", synonyms: ["Owner Email", "Email ответственного", "Ответственный"] },
       { key: "dealTitle", synonyms: ["Deal Title", "Название связанной сделки", "Название сделки", "Сделка"] },
-      { key: "dealValue", synonyms: ["Value", "Сумма сделки (KZT)", "Сумма сделки", "Сумма", "Стоимость"] },
+      { key: "dealValue", synonyms: ["Value", "Сумма сделки (KGS)", "Сумма сделки (сом)", "Сумма сделки", "Сумма", "Стоимость"] },
       { key: "dealStage", synonyms: ["Stage", "Этап сделки", "Этап", "Статус сделки"] },
       { key: "dealNote", synonyms: ["Note", "Заметка по сделке", "Заметка", "Комментарий"] }
     ];

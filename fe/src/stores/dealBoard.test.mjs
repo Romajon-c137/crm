@@ -32,7 +32,6 @@ const deal = (id, stageId) => ({
   value: 100,
   stage: "PROSPECT",
   stageId,
-  isPaid: false,
   closeDate: new Date("2026-01-01"),
   note: null,
   createdAt: new Date("2026-01-01"),

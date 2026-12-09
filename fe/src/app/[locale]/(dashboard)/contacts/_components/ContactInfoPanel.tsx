@@ -17,7 +17,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useDeleteContact, useUpdateContact } from "@/hooks/useContacts";
 import { useGetUsers } from "@/hooks/useUsers";
-import { buildTelHref, buildWhatsAppHref } from "@/lib/dealQuickActions";
+import { useClientCall } from "@/hooks/useClientCall";
+import { buildWhatsAppHref } from "@/lib/dealQuickActions";
 import { isDealArchived } from "@/lib/dealArchive";
 import { formatCurrency } from "@/lib/helper";
 import { cn } from "@/lib/utils";
@@ -45,7 +46,7 @@ export function ContactInfoPanel({ contact, className }: { contact: GetContactRe
   const [deleteOpen, setDeleteOpen] = useState(false);
   const canEdit = contact.canEdit === true;
   const values = { ...contact, ...draft };
-  const phone = buildTelHref(contact.phone);
+  const { href: phone } = useClientCall(contact.phone);
   const whatsApp = buildWhatsAppHref(contact.phone);
   const ownerName = users.data?.find((user) => user.id === values.ownerId)?.name ?? "—";
   const payload = { ...draft };

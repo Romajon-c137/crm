@@ -35,7 +35,6 @@ export const DealCardSchema = z.object({
   stage: z.string(),
   // Null only for an old deal the backend has not linked to a stage yet.
   stageId: z.string().nullable(),
-  isPaid: z.boolean().default(false),
   // ISO string when the deal is archived manually, null otherwise. Responses
   // are not parsed at runtime, so it stays a string (check with != null).
   archivedAt: z.string().nullable(),
@@ -171,15 +170,6 @@ export const UpdateDealStageBodySchema = z.object({
 
 export type UpdateDealStageBodyType = z.infer<typeof UpdateDealStageBodySchema>;
 
-// ─── UPDATE PAYMENT STATUS — PATCH /deals/:id/payment-status ─────────────────
-export const UpdateDealPaymentStatusBodySchema = z.object({
-  isPaid: z.boolean(),
-});
-
-export type UpdateDealPaymentStatusBodyType = z.infer<
-  typeof UpdateDealPaymentStatusBodySchema
->;
-
 // ─── ARCHIVE — POST /deals/archive, POST /deals/unarchive ────────────────────
 export const ArchiveDealsResSchema = z.object({
   updated: z.number(),
@@ -190,5 +180,4 @@ export type ArchiveDealsRes = z.infer<typeof ArchiveDealsResSchema>;
 export type UpdateDealCardBody = UpdateDealBodyType & {
   contactId?: string;
   stageId?: string;
-  isPaid?: boolean;
 };

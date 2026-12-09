@@ -6,9 +6,30 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildTelHref,
+  buildSipHref,
+  buildZoiperHref,
   buildWhatsAppHref,
   isClosingStage,
 } from "./dealQuickActions.ts";
+
+test("buildZoiperHref uses local Kyrgyz dialing and rejects SIP addresses", () => {
+  for (const phone of ["+996 (550) 998-609", "996550998609", "00996550998609", "0550998609"]) {
+    assert.equal(buildZoiperHref(phone), "zoiper:0550998609");
+  }
+  assert.equal(buildZoiperHref("+7 (777) 123-45-67"), "zoiper:+77771234567");
+  assert.equal(buildZoiperHref("550998609@example.com"), null);
+});
+
+test("buildSipHref normalizes formatted client numbers and preserves the prefix", () => {
+  assert.equal(buildSipHref("  +996 (555) 123-456 "), "sip:+996555123456");
+  assert.equal(buildSipHref("0 555 123-456"), "sip:0555123456");
+});
+
+test("buildSipHref rejects missing numbers, extensions and SIP addresses", () => {
+  for (const value of [null, "", "123", "7+7771234567", "+996555123456 ext. 1", "1000001@example.invalid"]) {
+    assert.equal(buildSipHref(value), null);
+  }
+});
 
 test("buildTelHref keeps digits and a leading plus", () => {
   assert.equal(buildTelHref("+7 (777) 123-45-67"), "tel:+77771234567");

@@ -12,7 +12,6 @@ export type DesktopOnlyFeature = "contacts-import" | "deal-selection";
 export const DESKTOP_ONLY_ROUTES: readonly string[] = [
   "/roles",
   "/audit-logs",
-  "/reports",
 ];
 
 export const DESKTOP_ONLY_SETTINGS_TABS: readonly SettingsTab[] = [

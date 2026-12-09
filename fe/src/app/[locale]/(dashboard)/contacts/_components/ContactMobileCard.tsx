@@ -6,7 +6,8 @@ import { Link } from "@/i18n/navigation";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { getInitials } from "@/lib/helper";
-import { buildTelHref, buildWhatsAppHref } from "@/lib/dealQuickActions";
+import { useClientCall } from "@/hooks/useClientCall";
+import { buildWhatsAppHref } from "@/lib/dealQuickActions";
 import { formatAddressLine } from "@/lib/addressLine";
 import type { GetContactWithDealsActivitiesResType } from "@/lib/validations/contacts.scheme";
 
@@ -19,7 +20,7 @@ export function ContactMobileCard({
   contact: GetContactWithDealsActivitiesResType;
 }) {
   const t = useTranslations("contacts.table");
-  const telHref = buildTelHref(contact.phone);
+  const { href: telHref } = useClientCall(contact.phone);
   const whatsAppHref = buildWhatsAppHref(contact.phone);
   const addressLine = formatAddressLine(contact.address, contact.city);
 

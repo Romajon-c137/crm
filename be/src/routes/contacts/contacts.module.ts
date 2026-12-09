@@ -9,6 +9,7 @@ import { PipelineStagesModule } from '../pipeline-stages/pipeline-stages.module'
 @Module({
   imports: [AiModule, PipelineStagesModule],
   controllers: [ContactsController],
+  exports: [ContactsService],
   providers: [ContactsService, ContactsRepository, DealRepository], // Add DealRepository here
 })
 export class ContactsModule {}

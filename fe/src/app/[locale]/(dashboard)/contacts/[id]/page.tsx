@@ -1,4 +1,6 @@
 "use client";
+
+import { WazzupChatButton } from "@/components/WazzupChatButton";
 import { useState } from "react";
 import { ArrowLeft, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -140,8 +142,9 @@ export default function ContactDetailPage() {
           </div>
         </div>
 
-        {/* Right: action buttons (icons only on phones) */}
+        {/* Right: action buttons */}
         <div className="flex items-center gap-2 max-md:shrink-0">
+          <WazzupChatButton key={id} kind="contact" id={id} />
           <Button
             size="sm"
             className="h-8 gap-1.5 text-xs max-md:size-10 max-md:px-0"

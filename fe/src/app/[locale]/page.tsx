@@ -6,7 +6,7 @@ import Image from "next/image";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
-import logoImg from "@/app/favicon.ico";
+import logoImg from "@/public/logo.svg";
 import { useMe, useLogin } from "@/hooks/useAuth";
 import { motion, AnimatePresence, useMotionValue, useTransform } from "framer-motion";
 import { gsap } from "gsap";
@@ -500,7 +500,7 @@ export default function LandingPage() {
               width={32}
               height={32}
               unoptimized
-              className="rounded-lg shadow-md group-hover:scale-105 transition-transform duration-300 shrink-0"
+              className="group-hover:scale-105 transition-transform duration-300 shrink-0"
             />
             <span className="text-lg font-bold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-foreground via-foreground to-primary/80 pr-1.5">
               NSTORE
@@ -1689,7 +1689,7 @@ export default function LandingPage() {
                   width={20}
                   height={20}
                   unoptimized
-                  className="rounded shrink-0"
+                  className="shrink-0"
                 />
                 <span className="text-foreground font-extrabold tracking-tight">NSTORE CRM</span>
               </div>

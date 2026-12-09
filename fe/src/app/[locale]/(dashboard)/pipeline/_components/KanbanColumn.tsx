@@ -71,7 +71,7 @@ export function KanbanColumn({
 
   // Columns share the width down to 220px; past that the board scrolls sideways.
   return (
-    <div className="flex flex-col flex-1 min-w-[220px] group/col h-full overflow-hidden">
+    <div className="flex flex-col flex-1 min-w-[220px] max-md:flex-[0_0_90vw] max-md:min-w-0 group/col h-full overflow-hidden">
       <div className="mb-2 flex min-w-0 items-center gap-2 px-0.5">
         {selectionMode && (
           <SelectionCheckbox
@@ -107,10 +107,10 @@ export function KanbanColumn({
       <div
         ref={setNodeRef}
         className={cn(
-          "flex-1 min-h-[300px] rounded-[10px] p-2 flex flex-col gap-1.5 overflow-y-auto transition-all duration-150",
+          "min-h-0 flex-1 md:min-h-[300px] rounded-[10px] p-2 flex flex-col gap-1.5 overflow-y-auto transition-all duration-150",
           isOver
             ? "bg-primary/5 border-[1.5px] border-dashed border-primary"
-            : "bg-[#F8F8F7] dark:bg-muted/30 border-[1.5px] border-border/70",
+            : "bg-[#F7F9FC] border-[1.5px] border-[#DCE7F5]",
         )}
       >
         <SortableContext items={dealIds} strategy={verticalListSortingStrategy}>

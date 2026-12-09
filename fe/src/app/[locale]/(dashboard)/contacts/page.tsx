@@ -1,4 +1,5 @@
 "use client";
+import { MobileFilterControls } from "@/components/mobile-filter-controls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -56,23 +57,24 @@ const ContactsPage = () => {
           {/* ── Top bar ──────────────────────────────────────────────────────── */}
           <header className="h-14 shrink-0 border-b bg-background flex items-center justify-between px-6 gap-3 max-md:h-auto max-md:min-h-14 max-md:flex-wrap max-md:px-3 max-md:py-2">
             <h1
-              className="text-foreground tracking-tight"
+              className="hidden text-foreground tracking-tight md:block"
               style={{ fontSize: 15, fontWeight: 600, lineHeight: 1 }}
             >
               {t("title")}
             </h1>
 
             <div className="flex items-center gap-2 max-md:w-full max-md:flex-wrap">
-              <div className="relative max-md:w-full">
+              <div className="relative min-w-0 max-md:flex-1 max-md:basis-24">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
                 <Input
                   placeholder={t("searchPlaceholder")}
-                  className="h-8 pl-8 w-44 max-md:w-full text-xs bg-background border-border"
+                  className="h-8 pl-8 w-44 max-md:h-11 max-md:w-full text-xs max-md:text-base bg-background border-border"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </div>
 
+              <MobileFilterControls active={Boolean(selectedTag || selectedCity)}>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -133,6 +135,8 @@ const ContactsPage = () => {
                 </DropdownMenuContent>
               </DropdownMenu>
 
+              </MobileFilterControls>
+
               {can("import", "Contact") && <DesktopOnly feature="contacts-import">
                 <Button
                   variant="outline"
@@ -147,16 +151,17 @@ const ContactsPage = () => {
 
               {can("create", "Contact") && <Button
                 size="sm"
-                className="h-8 gap-1.5 text-xs cursor-pointer"
+                className="h-8 gap-1.5 text-xs cursor-pointer max-md:size-11 max-md:px-0"
+                aria-label={t("addContact")}
                 onClick={() => setDialog({ isOpen: true })}
               >
                 <Plus size={13} />
-                {t("addContact")}
+                <span className="max-md:sr-only">{t("addContact")}</span>
               </Button>}
             </div>
           </header>
           {/* ── Main content ─────────────────────────────────────────────────── */}
-          <main className="flex-1 overflow-y-auto bg-[#F8F8F7] dark:bg-background p-5">
+          <main className="flex-1 overflow-y-auto bg-[#F8F8F7] dark:bg-background p-5 max-md:p-2">
             <div className="min-h-full bg-background rounded-xl border border-border/70 overflow-hidden shadow-none">
               <ContactTable
                 contacts={contacts}

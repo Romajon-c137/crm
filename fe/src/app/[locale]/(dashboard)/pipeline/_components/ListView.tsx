@@ -31,7 +31,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { StageBadge } from "@/components/ui/StageBadge";
-import { PaymentStatusBadge } from "@/components/ui/PaymentStatusBadge";
 import { ArchivedBadge } from "@/components/ui/ArchivedBadge";
 import { isDealArchived } from "@/lib/dealArchive";
 import { cn } from "@/lib/utils";
@@ -49,6 +48,7 @@ import { useDealSelectionStore } from "@/stores/dealSelection-store";
 import { selectAllState } from "@/lib/dealBulk";
 import { SelectionCheckbox, selectAllChecked } from "./SelectionCheckbox";
 import { DealMobileCard } from "./DealMobileCard";
+import { useRecentDeal } from "@/hooks/useRecentDealVisit";
 
 type SortKey = "title" | "value" | "closeDate";
 type SortState = { key: SortKey; direction: "asc" | "desc" } | null;
@@ -59,7 +59,6 @@ export function ListView({
   dateFrom,
   dateTo,
   search,
-  isPaid,
   includeArchived,
   inProgressOnly,
 }: {
@@ -68,7 +67,6 @@ export function ListView({
   dateFrom?: string;
   dateTo?: string;
   search?: string;
-  isPaid?: boolean;
   includeArchived?: boolean;
   inProgressOnly?: boolean;
 }) {
@@ -78,7 +76,7 @@ export function ListView({
 
   const { columns } = useDealPipelineStore();
   // react-query dedupes this against KanbanBoard's call (same queryKey)
-  const { data, isLoading, isError, error } = useGetPipeline({ pipelineId, ownerId, dateFrom, dateTo, search, isPaid, includeArchived });
+  const { data, isLoading, isError, error } = useGetPipeline({ pipelineId, ownerId, dateFrom, dateTo, search, includeArchived });
   const deleteDealMutation = useDeleteDeal();
 
   const [sort, setSort] = useState<SortState>(null);
@@ -90,6 +88,7 @@ export function ListView({
   // Selection mode: a click on a row toggles it, links do not navigate.
   // "Select all" acts on the rows listed (the query applies the filters).
   const selectionMode = useDealSelectionStore((s) => s.selectionMode);
+  const recentDealId = useRecentDeal((state) => state.id);
   const selectedIds = useDealSelectionStore((s) => s.selectedIds);
   const toggleDeal = useDealSelectionStore((s) => s.toggleDeal);
   const toggleDeals = useDealSelectionStore((s) => s.toggleDeals);
@@ -255,9 +254,6 @@ export function ListView({
               {t("listView.colStage")}
             </TableHead>
             <TableHead className={headerClass} style={headerStyle}>
-              {t("listView.colPaymentStatus")}
-            </TableHead>
-            <TableHead className={headerClass} style={headerStyle}>
               {sortableHead("closeDate", t("listView.colCloseDate"))}
             </TableHead>
             <TableHead
@@ -275,6 +271,7 @@ export function ListView({
               key={deal.id}
               data-state={selectedIds.has(deal.id) ? "selected" : undefined}
               onClick={selectionMode ? () => toggleDeal(deal.id) : undefined}
+              data-recent-deal={(recentDealId === deal.id && deal.canOpen !== false) || undefined}
               className={cn(
                 "group border-b border-border/40 hover:bg-muted/30",
                 isDealArchived(deal) && "opacity-60",
@@ -347,11 +344,6 @@ export function ListView({
               {/* ── Stage ── */}
               <TableCell className="px-4 py-3">
                 <StageBadge stageId={deal.stageId} legacyStage={deal.stage} />
-              </TableCell>
-
-              {/* ── Payment status ── */}
-              <TableCell className="px-4 py-3">
-                <PaymentStatusBadge isPaid={deal.isPaid} />
               </TableCell>
 
               {/* ── Close date ── */}

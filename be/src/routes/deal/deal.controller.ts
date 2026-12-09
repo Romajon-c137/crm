@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Optional,
   Patch,
   Post,
   UseGuards,
@@ -14,9 +15,6 @@ import {
 } from '@nestjs/common'
 import { ApiTags, ApiOkResponse } from '@nestjs/swagger'
 import { AnalyzeDealBodyType, CreateDealBodyType, UpdateDealBodyType } from './deal.model'
-import { RolesGuard } from 'src/common/guards/roles.guard'
-import { Roles } from 'src/common/decorators/roles.decorator'
-import { ROLE } from 'src/common/constants/role.constanst'
 import { DealService } from './deal.service'
 import { ZodSerializerDto } from 'nestjs-zod'
 import {
@@ -45,6 +43,8 @@ import { subscribeToAiStream } from '../ai/ai.sse'
 import { Res } from '@nestjs/common'
 import { Response } from 'express'
 import { SkipThrottle } from '@nestjs/throttler'
+import { EventEmitter2 } from '@nestjs/event-emitter'
+import { WORKSPACE_DEAL_EVENT, WorkspaceDealEvent } from '../workspace-push/workspace-event'
 
 @UseGuards(JwtAuthGuard, TenantStatusGuard)
 @ApiTags('Deals')
@@ -53,13 +53,18 @@ export class DealController {
   constructor(
     private readonly dealService: DealService,
     private readonly aiService: AiService,
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
 
   @Post()
   @ApiOkResponse({ type: CreateDealResDto })
   @ZodSerializerDto(CreateDealResDto)
-  create(@Body() body: CreateDealBodyType, @CurrentUser() user: AccessTokenPayload) {
-    return this.dealService.create(user.tenantId, { ...body }, user)
+  async create(@Body() body: CreateDealBodyType, @CurrentUser() user: AccessTokenPayload) {
+    const deal = await this.dealService.create(user.tenantId, { ...body }, user)
+    if (deal?.id) this.events?.emit(WORKSPACE_DEAL_EVENT, {
+      tenantId: user.tenantId, userId: body.ownerId, dealId: deal.id, kind: 'deal',
+    } satisfies WorkspaceDealEvent)
+    return deal
   }
 
   @Get('pipeline')
@@ -127,19 +132,6 @@ export class DealController {
     @Body() body: UpdateDealStageBodyDto,
   ) {
     return this.dealService.updateDealStage(dealId, user.tenantId, body, user)
-  }
-
-  @UseGuards(RolesGuard)
-  @Roles(ROLE.ADMIN, ROLE.MANAGER)
-  @Patch(':id/payment-status')
-  @ApiOkResponse({ type: UpdateDealResDto })
-  @ZodSerializerDto(UpdateDealResDto)
-  updatePaymentStatus(
-    @Param('id') dealId: string,
-    @CurrentUser() user: AccessTokenPayload,
-    @Body() body: { isPaid: boolean },
-  ) {
-    return this.dealService.updateDealPaymentStatus(dealId, user.tenantId, body.isPaid, user)
   }
 
   @Patch(':id/deadline')

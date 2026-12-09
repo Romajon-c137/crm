@@ -4,12 +4,11 @@ import { usePipelineStages, useStageLabel } from "@/hooks/usePipelineStages";
 import { formatCurrency, formatDate } from "@/lib/helper";
 import type { AuditHistoryEntry } from "@/lib/audit-history";
 
-const fields = ["title", "stage", "value", "owner", "contact", "closeDate", "deadline", "note", "isPaid", "archivedAt"] as const;
+const fields = ["title", "stage", "value", "owner", "contact", "closeDate", "deadline", "note", "archivedAt"] as const;
 type Field = typeof fields[number];
 
 export function DealHistoryEvent({ entry }: { entry: AuditHistoryEntry }) {
   const t = useTranslations("pipeline.card.history");
-  const payment = useTranslations("pipeline.paymentStatus");
   const legacyStage = useTranslations("dealStages");
   const locale = useLocale();
   const { getStage } = usePipelineStages();
@@ -23,7 +22,6 @@ export function DealHistoryEvent({ entry }: { entry: AuditHistoryEntry }) {
       if (stage) return stageLabel(stage);
       return legacyStage.has(value) ? legacyStage(value) : t("unknownStage");
     }
-    if (field === "isPaid") return payment(value ? "paid" : "unpaid");
     if (field === "value" && Number.isFinite(Number(value))) return formatCurrency(Number(value));
     if ((field === "closeDate" || field === "deadline") && typeof value === "string") {
       return new Date(value).toLocaleDateString(locale, { timeZone: "UTC" });
