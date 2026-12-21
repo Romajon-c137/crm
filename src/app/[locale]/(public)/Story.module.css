@@ -1,0 +1,334 @@
+.root {
+  --story-blue: #2354c5;
+  --story-label: #2354c5;
+  --story-line: color-mix(in srgb, var(--foreground) 12%, transparent);
+  --story-tint: color-mix(in srgb, #4c79ef 9%, var(--card));
+  width: 100%;
+}
+
+:global([data-landing-theme="dark"]) .root {
+  --story-label: #a3bbff;
+}
+
+.inner {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: clamp(1.25rem, 5.5vw, 5rem);
+  max-width: 1200px;
+  margin-inline: auto;
+}
+
+.steps {
+  border-top: 1px solid var(--story-line);
+}
+
+.step {
+  border-bottom: 1px solid var(--story-line);
+}
+
+.stepButton {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) 1.125rem;
+  align-items: baseline;
+  gap: 0.8rem;
+  width: 100%;
+  min-height: 4.5rem;
+  padding: 1.15rem 0.25rem;
+  color: var(--foreground);
+  cursor: pointer;
+  text-align: left;
+  font-size: clamp(1.1rem, 1.9vw, 1.45rem);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.24;
+}
+
+.stepButton:focus-visible {
+  outline: 2px solid var(--story-label);
+  outline-offset: -2px;
+  border-radius: 0.2rem;
+}
+
+.step[data-selected="true"] .stepButton,
+.stepButton:hover {
+  color: var(--story-label);
+}
+
+.stepNumber {
+  color: var(--muted-foreground);
+  letter-spacing: 0.04em;
+  font: 0.73rem var(--font-mono, monospace);
+}
+
+.arrow {
+  align-self: center;
+  color: var(--story-label);
+  opacity: 0.55;
+}
+
+.step[data-selected="true"] .arrow,
+.stepButton:hover .arrow {
+  opacity: 1;
+}
+
+.answer {
+  margin: 0.2rem 1.25rem 1.1rem 3.05rem;
+  color: var(--muted-foreground);
+  line-height: 1.6;
+}
+
+.stage {
+  --scene-accent: #4e7ce8;
+  --scene-progress: #315fce;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+  min-width: 0;
+  padding: clamp(0.75rem, 4vw, 2.8rem);
+  overflow: hidden;
+  border: 1px solid var(--story-line);
+  border-radius: clamp(1.25rem, 3vw, 2.4rem);
+  background:
+    radial-gradient(ellipse at 85% 15%, color-mix(in srgb, var(--scene-accent) 29%, transparent), transparent 65%),
+    radial-gradient(ellipse at 5% 90%, color-mix(in srgb, #5481ff 22%, transparent), transparent 75%),
+    var(--story-tint);
+}
+
+.stage[data-scene="0"],
+.stage[data-scene="3"] {
+  --scene-accent: #10a278;
+  --scene-progress: #138062;
+}
+
+.orbit {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    repeating-linear-gradient(90deg, var(--story-line) 0 1px, transparent 1px 27px),
+    repeating-linear-gradient(0deg, var(--story-line) 0 1px, transparent 1px 27px);
+  mask-image: radial-gradient(ellipse at 70% 35%, black, transparent 75%);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.window {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--story-line) 75%, var(--card));
+  border-radius: 1.1rem;
+  background: var(--card);
+  box-shadow: 0 1.5rem 3.2rem -1.4rem #091e5952, inset 0 1px 0 #fff4;
+}
+
+.windowBar {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.85rem;
+  border-bottom: 1px solid var(--story-line);
+}
+
+.brand {
+  color: var(--muted-foreground);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.dots {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.dots i,
+.status i {
+  width: 0.34rem;
+  height: 0.34rem;
+  border-radius: 50%;
+  background: var(--story-line);
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.55rem;
+  border-right: 1px solid var(--story-line);
+}
+
+.rail span {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  color: var(--muted-foreground);
+  border-radius: 0.48rem;
+}
+
+.rail span[data-current="true"] {
+  background: var(--story-tint);
+  color: var(--story-label);
+}
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: 17rem;
+  padding: clamp(0.7rem, 2vw, 1.55rem);
+  background: color-mix(in srgb, var(--story-tint) 56%, transparent);
+}
+
+.timeline {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.timeline span {
+  flex: 1;
+  height: 3px;
+  border-radius: 2rem;
+  background: var(--story-line);
+}
+
+.timeline span[data-reached="true"] {
+  background: var(--scene-progress);
+}
+
+.record {
+  min-width: 0;
+  padding: clamp(0.85rem, 2vw, 1.25rem);
+  border: 1px solid var(--story-line);
+  border-radius: 0.8rem;
+  background: var(--card);
+  box-shadow: 0 0.6rem 1.1rem -0.8rem #07184753;
+  overflow-wrap: anywhere;
+}
+
+.recordHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+}
+
+.sceneIcon,
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 0.55rem;
+  background: var(--story-tint);
+  color: var(--story-label);
+}
+
+.sceneIcon {
+  width: 2.6rem;
+  height: 2.6rem;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.24rem 0.52rem;
+  border-radius: 1rem;
+  background: var(--story-tint);
+  color: var(--story-label);
+  font-size: 0.67rem;
+  font-weight: 650;
+}
+
+.status i {
+  flex: none;
+  background: var(--scene-accent);
+}
+
+.record strong {
+  display: block;
+  color: var(--foreground);
+  font-size: clamp(1rem, 1.5vw, 1.2rem);
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+
+.record p {
+  margin-top: 0.38rem;
+  color: var(--muted-foreground);
+  font-size: 0.83rem;
+  line-height: 1.44;
+}
+
+.activity {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.9rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--story-line);
+}
+
+.avatar {
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-right: 0.15rem;
+  border-radius: 50%;
+}
+
+.activity i {
+  width: 2rem;
+  height: 0.23rem;
+  border-radius: 1rem;
+  background: var(--story-line);
+}
+
+.activity i:last-child {
+  width: 1.4rem;
+}
+
+@media (max-width: 800px) {
+  .inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 440px) {
+  .stepButton {
+    grid-template-columns: 1.4rem minmax(0, 1fr) 1.125rem;
+    gap: 0.55rem;
+    min-height: 3.5rem;
+    padding-block: 0.95rem;
+  }
+
+  .answer {
+    margin-inline: 2.2rem 0.5rem;
+  }
+
+  .rail {
+    gap: 0.25rem;
+    padding: 0.4rem;
+  }
+
+  .rail span {
+    width: 1.7rem;
+    height: 1.8rem;
+  }
+
+  .preview {
+    min-height: 14rem;
+    gap: 0.75rem;
+    padding: 0.65rem;
+  }
+
+  .record {
+    padding: 0.7rem;
+  }
+}
