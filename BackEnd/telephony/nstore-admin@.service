@@ -1,0 +1,12 @@
+[Service]
+EnvironmentFile=/etc/nstore-pbx/instance
+ExecStart=/usr/bin/python3 -B /opt/nstore-pbx/admin.py
+StandardInput=socket
+StandardOutput=socket
+RuntimeMaxSec=22
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths=/etc/nstore-pbx
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes

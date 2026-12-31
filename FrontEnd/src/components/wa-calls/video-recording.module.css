@@ -1,0 +1,58 @@
+.dialog {
+  max-width: min(54rem, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  gap: 8px;
+}
+.stage {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--background);
+}
+.video {
+  display: block;
+  width: 100%;
+  max-height: min(64dvh, 620px);
+  object-fit: contain;
+  background: #090b10;
+}
+.playerFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+}
+.expanded[data-slot="dialog-content"] {
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  transition: none;
+  animation: none;
+  width: 100%;
+  height: 100dvh;
+  max-width: 100%;
+  max-height: 100dvh;
+  transform: none;
+  translate: none;
+  border-radius: 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+.expanded .stage,
+.stage:fullscreen {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: #090b10;
+}
+.stage:fullscreen { width: 100%; height: 100%; border: 0; border-radius: 0; }
+.expanded .video,
+.stage:fullscreen .video { height: 100%; max-height: 100%; min-height: 0; }
+.expanded .playerFooter,
+.stage:fullscreen .playerFooter { color: white; background: var(--background); }
+@media (min-width: 768px) {
+  .dialog { gap: 16px; }
+}

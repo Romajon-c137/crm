@@ -1,0 +1,181 @@
+/* Runtime theme tokens shared by the CRM, platform admin, and demo. */
+:root {
+  --font-size: 16px;
+  --background: #ffffff;
+  --foreground: #1A1A18;
+  --card: #ffffff;
+  --card-foreground: #1A1A18;
+  --popover: #ffffff;
+  --popover-foreground: #1A1A18;
+  --primary: #2754AE;
+  --primary-foreground: #ffffff;
+  --secondary: #E8F0FF;
+  --secondary-foreground: #2754AE;
+  --muted: #F1F5FA;
+  --muted-foreground: #58708F;
+  --accent: #E8F0FF;
+  --accent-foreground: #2754AE;
+  --destructive: #A32D2D;
+  --destructive-foreground: #ffffff;
+  --border: #DCE7F5;
+  --input: transparent;
+  --input-background: #F8FBFF;
+  --switch-background: #B7C8E3;
+  --font-weight-medium: 500;
+  --font-weight-normal: 400;
+  --ring: #2754AE;
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: #2754AE;
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: #E8F0FF;
+  --sidebar-accent-foreground: #2754AE;
+  --sidebar-border: #DCE7F5;
+  --sidebar-ring: #2754AE;
+}
+
+[data-landing-theme="dark"] {
+  color-scheme: dark;
+  --background: #101822;
+  --foreground: #f5f8ff;
+  --card: #192534;
+  --card-foreground: #f5f8ff;
+  --muted: #243346;
+  --muted-foreground: #bacbe2;
+  --border: #3a506b;
+  --primary: #5683db;
+}
+
+html[data-crm-theme="dark"] {
+  color-scheme: dark;
+  --background: #101822;
+  --foreground: #f5f8ff;
+  --card: #192534;
+  --card-foreground: #f5f8ff;
+  --popover: #192534;
+  --popover-foreground: #f5f8ff;
+  --muted: #243346;
+  --muted-foreground: #bacbe2;
+  --border: #3a506b;
+  --input-background: #152031;
+  --secondary: #243346;
+  --secondary-foreground: #bfd7ff;
+  --accent: #293d55;
+  --accent-foreground: #f5f8ff;
+  --primary: #648fe6;
+  --destructive: #ef6464;
+  --sidebar: #192534;
+  --sidebar-foreground: #f5f8ff;
+  --sidebar-accent: #293d55;
+  --sidebar-accent-foreground: #f5f8ff;
+}
+
+/* UI Audit · shared components */
+:root {
+  --ui-field: 44px;
+  --ui-button: 44px;
+  --ui-field-radius: 10px;
+  --ui-button-radius: 10px;
+  --ui-xs: 32px;
+  --ui-sm: 36px;
+  --ui-lg: 48px;
+  --ui-icon-xs: 32px;
+  --ui-icon-sm: 36px;
+  --ui-icon-md: 44px;
+  --ui-icon-lg: 48px;
+  --ui-title: 24px;
+  --ui-bold: 600;
+  --ui-body: 14px;
+  --ui-weight: 400;
+  --ui-caption: 12px;
+  --ui-label: 14px;
+  --ui-medium: 500;
+  --ui-gap: 12px;
+  --ui-space: 20px;
+  --ui-pad: 20px;
+  --ui-inset: 16px;
+  --ui-card-radius: 14px;
+  --ui-stroke: 1px;
+  --ui-shadow: 0 0 #0000;
+  --ui-row: 48px;
+  --ui-head: 44px;
+  --ui-head-text: 12px;
+  --ui-cell: 12px;
+  --ui-table-radius: 12px;
+  --ui-modal: 460px;
+  --ui-modal-radius: 16px;
+  --ui-modal-pad: 24px;
+  --ui-modal-shadow: 0 6px 20px #13284726;
+  --ui-item: 40px;
+  --ui-menu-radius: 12px;
+  --ui-item-radius: 8px;
+  --ui-menu-pad: 6px;
+  --ui-menu-shadow: 0 2px 6px #13284714;
+  --ui-primary: #2754ae;
+  --ui-hover: #1949a9;
+  --ui-active: #13326c;
+  --ui-disabled: #94acd8;
+  --ui-error: #d16161;
+  --ui-focus: #2754ae;
+  --ui-border: #dce7f5;
+  --ui-ink: #ffffff;
+}
+@media (width < 48rem) {
+  :root {
+    --ui-field: 48px;
+    --ui-button: 48px;
+    --ui-field-radius: 10px;
+    --ui-button-radius: 10px;
+    --ui-xs: 40px;
+    --ui-sm: 44px;
+    --ui-lg: 52px;
+    --ui-icon-xs: 40px;
+    --ui-icon-sm: 44px;
+    --ui-icon-md: 48px;
+    --ui-icon-lg: 52px;
+    --ui-title: 19px;
+    --ui-bold: 600;
+    --ui-body: 16px;
+    --ui-weight: 400;
+    --ui-caption: 12px;
+    --ui-label: 14px;
+    --ui-medium: 500;
+    --ui-gap: 12px;
+    --ui-space: 16px;
+    --ui-pad: 14px;
+    --ui-inset: 12px;
+    --ui-card-radius: 14px;
+    --ui-stroke: 1px;
+    --ui-shadow: 0 0 #0000;
+    --ui-row: 52px;
+    --ui-head: 44px;
+    --ui-head-text: 12px;
+    --ui-cell: 8px;
+    --ui-table-radius: 12px;
+    --ui-modal: 350px;
+    --ui-modal-radius: 16px;
+    --ui-modal-pad: 16px;
+    --ui-modal-shadow: 0 6px 20px #13284726;
+    --ui-item: 46px;
+    --ui-menu-radius: 12px;
+    --ui-item-radius: 8px;
+    --ui-menu-pad: 6px;
+    --ui-menu-shadow: 0 2px 6px #13284714;
+  }
+}
+html[data-crm-theme="dark"], [data-landing-theme="dark"] {
+  --ui-primary: #648fe6;
+  --ui-hover: #779eec;
+  --ui-active: #527bcf;
+  --ui-disabled: #465777;
+  --ui-error: #ff9393;
+  --ui-focus: #88adff;
+  --ui-border: #39465a;
+  --ui-ink: #10192b;
+}

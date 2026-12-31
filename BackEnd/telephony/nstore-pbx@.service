@@ -1,0 +1,21 @@
+[Unit]
+Description=NSTORE Asterisk connector %i
+After=network-online.target asterisk.service
+
+[Service]
+DynamicUser=yes
+StateDirectory=nstore-pbx-%i
+StateDirectoryMode=0700
+LoadCredential=config:/etc/nstore-pbx/%i.json
+Environment=PBX_CONFIG=%d/config
+ExecStart=/usr/bin/python3 /opt/nstore-pbx/bridge.py
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

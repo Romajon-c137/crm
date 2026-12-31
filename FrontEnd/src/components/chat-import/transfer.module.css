@@ -1,0 +1,115 @@
+.scene {
+  display: flex;
+  align-items: center;
+  width: min(100%, 20rem);
+  margin: 1rem auto;
+}
+.icon,
+.success {
+  display: grid;
+  place-items: center;
+  width: 3.75rem;
+  height: 3.75rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1.15rem;
+  box-shadow: var(--ui-shadow);
+}
+.track {
+  flex: 1;
+  position: relative;
+  border-top: 2px dashed var(--border);
+  color: var(--primary);
+}
+.track[data-saving="false"] {
+  color: #18ad62;
+}
+.track span {
+  position: absolute;
+  top: -9px;
+  left: 0;
+  width: 22px;
+  height: 16px;
+  background: currentColor;
+  border-radius: 6px 6px 6px 1px;
+  animation: carry 1.95s ease-in-out infinite;
+}
+.track span::after {
+  content: "";
+  position: absolute;
+  inset: 5px 5px 7px;
+  border-block: 1px solid white;
+}
+.track[data-saving="true"] span {
+  animation-name: insert;
+}
+.success {
+  width: 4.75rem;
+  height: 4.75rem;
+  margin: 1rem auto;
+  border-radius: 50%;
+  color: white;
+  background: #13965b;
+  animation: pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+.success svg {
+  animation: tick 0.45s 0.2s ease-out both;
+}
+@keyframes carry {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  25%,
+  75% {
+    opacity: 1;
+    transform: translateY(-10px);
+  }
+  100% {
+    left: calc(100% - 22px);
+    opacity: 0;
+    transform: scale(0.45);
+  }
+}
+@keyframes insert {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+  30%,
+  65% {
+    opacity: 1;
+    transform: translateY(-6px);
+  }
+  100% {
+    left: calc(100% - 22px);
+    transform: translateY(13px) scale(0.3);
+    opacity: 0;
+  }
+}
+@keyframes pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+@keyframes tick {
+  from {
+    stroke-dasharray: 32;
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dasharray: 32;
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .success,
+  .success svg,
+  .track span {
+    animation: none;
+  }
+  .track span {
+    left: calc(50% - 11px);
+  }
+}

@@ -1,0 +1,557 @@
+import { randomUUID } from 'node:crypto'
+import { Prisma } from '../../../generated/prisma-client/client'
+import { Injectable } from '@nestjs/common'
+import { PipelineStageErrorCode, AppException, RoleErrorCode, UserErrorCode } from 'src/common/errors'
+import { PrismaService } from 'src/common/services/prisma.service'
+import { RedisService } from 'src/common/services/redis.service'
+import { SessionRevocationService } from 'src/common/services/session-revocation.service'
+import { rootLogger } from 'src/common/logger/root-logger'
+import { AuditLogsService } from '../audit-logs/audit-logs.service'
+import { UpdateUserType, UpdateMeType, type UpdateRolePipelineVisibilityDto } from './users.dto'
+
+export const AVATAR_MAX_BYTES = 2 * 1024 * 1024
+
+function getAvatarMimeType(buffer: Buffer) {
+  const header = buffer.toString('hex', 0, 8)
+  if (header.startsWith('ffd8ff')) return 'image/jpeg'
+  if (header === '89504e470d0a1a0a') return 'image/png'
+  if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') {
+    return 'image/webp'
+  }
+  return null
+}
+
+const log = rootLogger.child({ context: 'UsersService' })
+
+function defaultRoleConditions(role: string, subject: string): Prisma.InputJsonObject | null {
+  if (role !== 'SALES_REP') return null
+  if (['Contact', 'Deal'].includes(subject)) return { ownerId: '${user.id}' }
+  if (['Activity', 'KpiTarget'].includes(subject)) return { userId: '${user.id}' }
+  if (subject === 'Report') return { view: { $in: ['team', 'activity'] } }
+  return null
+}
+
+@Injectable()
+export class UsersService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redisService: RedisService,
+    private readonly sessionRevocation: SessionRevocationService,
+    private readonly auditLogsService: AuditLogsService,
+  ) {}
+
+  private toProfile(user: {
+    id: string
+    email: string
+    name: string
+    avatarUrl: string | null
+    role: { name: string }
+  }) {
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      avatarUrl: user.avatarUrl,
+      role: user.role.name,
+    }
+  }
+
+  // ── Self-service profile (PATCH /users/me, avatar endpoints) ────────────────
+
+  async getMe(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId, deletedAt: null },
+      include: { role: true },
+    })
+    if (!user) {
+      throw AppException.notFound(UserErrorCode.MEMBER_NOT_FOUND, 'Member not found')
+    }
+    return this.toProfile(user)
+  }
+
+  async updateMe(userId: string, body: UpdateMeType) {
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { name: body.name },
+      include: { role: true },
+    })
+    return this.toProfile(updated)
+  }
+
+  async getAvatar(userId: string, tenantId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId, tenantId, deletedAt: null },
+      select: { avatar: true },
+    })
+    if (!user?.avatar) {
+      throw AppException.notFound(UserErrorCode.MEMBER_NOT_FOUND, 'Avatar not found')
+    }
+    return user.avatar
+  }
+
+  async updateMyAvatar(userId: string, tenantId: string, file?: Express.Multer.File) {
+    if (!file?.buffer?.length) {
+      throw AppException.badRequest(UserErrorCode.AVATAR_FILE_MISSING, 'No avatar file was uploaded')
+    }
+    if (file.buffer.length > AVATAR_MAX_BYTES) {
+      throw AppException.unprocessable(UserErrorCode.AVATAR_TOO_LARGE, 'Avatar file is too large')
+    }
+    const mimeType = getAvatarMimeType(file.buffer)
+    if (!mimeType || mimeType !== file.mimetype) {
+      throw AppException.unprocessable(UserErrorCode.AVATAR_INVALID_TYPE, 'Avatar must be a JPEG, PNG or WebP image')
+    }
+
+    const avatarUrl = `/api/users/${userId}/avatar?v=${randomUUID()}`
+    const avatar = { mimeType, content: Uint8Array.from(file.buffer) }
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id: userId, tenantId, deletedAt: null },
+        data: { avatarUrl },
+        include: { role: true },
+      })
+      await tx.userAvatar.upsert({
+        where: { userId },
+        create: { userId, ...avatar },
+        update: avatar,
+      })
+      return this.toProfile(updated)
+    })
+  }
+
+  async removeMyAvatar(userId: string, tenantId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id: userId, tenantId, deletedAt: null },
+        data: { avatarUrl: null },
+        include: { role: true },
+      })
+      await tx.userAvatar.deleteMany({ where: { userId } })
+      return this.toProfile(updated)
+    })
+  }
+
+  async getUsersByTenant(tenantId: string) {
+    const users = await this.prisma.user.findMany({
+      where: { tenantId, deletedAt: null },
+      select: { id: true, email: true, name: true, avatarUrl: true, role: { select: { name: true } } },
+      orderBy: { name: 'asc' },
+    })
+    if(!users.some(u=>u.email.endsWith('@phone.invalid')))return users.map(user=>this.toProfile(user))
+    const bindings=await this.prisma.$queryRaw<{id:string;phone:string}[]>`SELECT u.id,p.phone FROM "User" u JOIN "PhoneIdentity" p ON p."identityId"=u."identityId" WHERE u."tenantId"=${tenantId} AND u."deletedAt" IS NULL AND u.email LIKE '%@phone.invalid'`
+    const numbers=new Map(bindings.map(b=>[b.id,b.phone]))
+    return users.map(user=>({...this.toProfile(user),phone:numbers.get(user.id)}))
+  }
+
+  async updateUser(id: string, body: UpdateUserType, tenantId: string, currentUserId: string) {
+    const user = await this.prisma.user.findFirst({
+      where: { id, tenantId, deletedAt: null },
+      include: { role: true },
+    })
+    if (!user) {
+      throw AppException.notFound(UserErrorCode.MEMBER_NOT_FOUND, 'Member not found')
+    }
+
+    if (id === currentUserId && body.role && body.role !== user.role.name) {
+      throw AppException.badRequest(UserErrorCode.CANNOT_CHANGE_OWN_ROLE, 'You cannot change your own role')
+    }
+
+    let roleId = user.roleId
+    if (body.role) {
+      // Find corresponding dynamic Role in tenant
+      const dbRole = await this.prisma.role.findFirst({
+        where: { tenantId, name: body.role },
+      })
+      if (!dbRole) {
+        throw AppException.badRequest(RoleErrorCode.INVALID, 'Role does not exist in the system')
+      }
+      roleId = dbRole.id
+    }
+
+    const updatedUser = await this.prisma.user.update({
+      where: { id },
+      data: {
+        name: body.name,
+        roleId,
+      },
+      include: { role: true },
+    })
+
+    return {
+      id: updatedUser.id,
+      email: updatedUser.email,
+      name: updatedUser.name,
+      role: updatedUser.role.name,
+    }
+  }
+
+  // Soft delete (deactivation). A hard delete is not possible: the member's
+  // messages, channels, contacts and activities reference User with
+  // ON DELETE RESTRICT, so the row is kept and only access is taken away.
+  async deleteUser(id: string, tenantId: string, currentUserId: string) {
+    if (id === currentUserId) {
+      throw AppException.badRequest(UserErrorCode.CANNOT_REMOVE_SELF, 'You cannot remove yourself from the workspace')
+    }
+
+    const user = await this.prisma.user.findFirst({
+      where: { id, tenantId, deletedAt: null },
+    })
+    if (!user) {
+      throw AppException.notFound(UserErrorCode.MEMBER_NOT_FOUND, 'Member not found')
+    }
+
+    const ownedDealsCount = await this.prisma.deal.count({
+      where: { ownerId: id, deletedAt: null },
+    })
+    if (ownedDealsCount > 0) {
+      throw AppException.badRequest(
+        UserErrorCode.MEMBER_HAS_OWNED_DEALS,
+        'Cannot remove a member who owns deals. Transfer deal ownership first.',
+      )
+    }
+
+    const deletedAt = new Date()
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id },
+        data: { deletedAt },
+      })
+      await tx.refreshToken.deleteMany({ where: { userId: id } })
+      await tx.workspaceSession.updateMany({where:{memberId:id},data:{memberId:null,context:randomUUID()}})
+      await tx.workspacePushSubscription.deleteMany({where:{tenantId,userId:id}})
+      await tx.channelMember.deleteMany({ where: { userId: id } })
+    })
+
+    log.info({
+      event: 'member.deactivated',
+      tenantId,
+      userId: id,
+      originalEmail: user.email,
+      deletedBy: currentUserId,
+    })
+
+    // Access is already disabled in PostgreSQL. Notify open sockets for this membership only.
+    try {
+      await this.sessionRevocation.revokeUser(id)
+      log.info({ event: 'member.sessions_revoked', tenantId, userId: id })
+    } catch (error) {
+      log.error({ event: 'member.sessions_revoke_failed', tenantId, userId: id, err: error })
+    }
+
+    try {
+      await this.auditLogsService.logAction({
+        tenantId,
+        userId: currentUserId,
+        action: 'DELETE',
+        targetType: 'USER',
+        targetId: id,
+        targetName: user.name,
+        changes: {
+          deletedAt: { old: null, new: deletedAt.toISOString() },
+        },
+      })
+    } catch (error) {
+      log.error({ event: 'member.audit_log_failed', tenantId, userId: id, err: error })
+    }
+
+    return { message: 'Member removed successfully' }
+  }
+
+  // Get all roles along with assigned permissions of tenant
+  async getRolesByTenant(tenantId: string) {
+    const roles = await this.prisma.role.findMany({
+      where: { tenantId },
+      include: {
+        permissions: {
+          include: {
+            permission: true,
+          },
+        },
+      },
+      orderBy: { name: 'asc' },
+    })
+
+    return roles.map((r) => ({
+      id: r.id,
+      name: r.name,
+      description: r.description,
+      pipelineVisibility: r.pipelineVisibility,
+      permissions: r.permissions.map((rp) => ({
+        id: rp.permission.id,
+        action: rp.permission.action,
+        subject: rp.permission.subject,
+        conditions: rp.conditions,
+      })),
+    }))
+  }
+
+  async updateRolePipelineVisibility(tenantId: string, roleId: string, body: UpdateRolePipelineVisibilityDto) {
+    const role = await this.prisma.role.findFirst({ where: { id: roleId, tenantId }, select: { name: true } })
+    if (!role) throw AppException.notFound(RoleErrorCode.NOT_FOUND, 'Role not found')
+    if (role.name === 'ADMIN') {
+      throw AppException.badRequest(RoleErrorCode.SYSTEM_IMMUTABLE_EDIT, 'Administrator permissions are fixed')
+    }
+
+    const where = { id: body.targetId, tenantId }
+    const target =
+      body.target === 'pipeline'
+        ? await this.prisma.pipeline.findFirst({ where, select: { id: true } })
+        : await this.prisma.pipelineStage.findFirst({ where, select: { id: true } })
+    if (!target) throw AppException.notFound(PipelineStageErrorCode.NOT_FOUND, 'Pipeline or stage not found')
+
+    const targetKey = `${body.target}:${target.id}`
+    const key = body.previewOnly !== undefined ? `preview:${targetKey}` : targetKey
+    const value = body.previewOnly !== undefined ? body.previewOnly : body.scope
+    await this.prisma.$executeRaw`
+      UPDATE "Role"
+      SET "pipelineVisibility" = CASE WHEN ${value === 'INHERIT'} THEN "pipelineVisibility" - ${key}::text
+        ELSE "pipelineVisibility" || jsonb_build_object(${key}::text, ${JSON.stringify(value)}::jsonb) END
+      WHERE id = ${roleId} AND "tenantId" = ${tenantId}
+    `
+    await this.redisService.invalidateTenantCache(tenantId)
+  }
+
+  // Get list of available system permissions
+  async getAllPermissions() {
+    return this.prisma.permission.findMany({
+      orderBy: [{ subject: 'asc' }, { action: 'asc' }],
+    })
+  }
+
+  async updateRolePermissionScope(
+    tenantId: string,
+    roleId: string,
+    permissionId: string,
+    scope: 'NONE' | 'OWN' | 'ALL',
+  ) {
+    const role = await this.prisma.role.findFirst({ where: { id: roleId, tenantId } })
+    if (!role) throw AppException.notFound(RoleErrorCode.NOT_FOUND, 'Role not found')
+    if (role.name === 'ADMIN') {
+      throw AppException.badRequest(RoleErrorCode.SYSTEM_IMMUTABLE_EDIT, 'Administrator permissions are fixed')
+    }
+
+    const permission = await this.prisma.permission.findUnique({ where: { id: permissionId } })
+    if (!permission) {
+      throw AppException.badRequest(RoleErrorCode.INVALID, 'Permission cannot be edited here')
+    }
+
+    const scoped = ['Contact', 'Deal'].includes(permission.subject)
+    if (scope === 'OWN' && (!scoped || permission.action === 'import')) {
+      throw AppException.badRequest(RoleErrorCode.INVALID, 'This permission does not support ownership scope')
+    }
+
+    const key = { roleId, permissionId }
+    if (scope === 'NONE') {
+      await this.prisma.rolePermission.deleteMany({ where: key })
+    } else {
+      const existing = scoped
+        ? null
+        : await this.prisma.rolePermission.findUnique({
+            where: { roleId_permissionId: key },
+          })
+      const conditions =
+        scope === 'OWN'
+          ? { ownerId: '${user.id}' }
+          : scoped
+            ? Prisma.DbNull
+            : (existing?.conditions ?? defaultRoleConditions(role.name, permission.subject) ?? Prisma.DbNull)
+      await this.prisma.rolePermission.upsert({
+        where: { roleId_permissionId: key },
+        create: { ...key, conditions },
+        update: { conditions },
+      })
+    }
+
+    await this.redisService.delete(`tenant:${tenantId}:role:${role.name}:permissions`)
+    return { message: 'Permission updated successfully' }
+  }
+
+  // Update permission associations for a role
+  async updateRolePermissions(tenantId: string, roleId: string, permissionIds: string[]) {
+    // 1. Verify role belongs to tenant
+    const role = await this.prisma.role.findFirst({
+      where: { id: roleId, tenantId },
+    })
+    if (!role) {
+      throw AppException.notFound(RoleErrorCode.NOT_FOUND, 'Role not found')
+    }
+
+    if (role.name === 'ADMIN') {
+      throw AppException.badRequest(RoleErrorCode.SYSTEM_IMMUTABLE_EDIT, 'Administrator permissions are fixed')
+    }
+
+    // 2. Update permission associations in transaction
+    await this.prisma.$transaction(async (tx) => {
+      const previous = await tx.rolePermission.findMany({
+        where: { roleId },
+        select: { permissionId: true, conditions: true },
+      })
+      const previousConditions = new Map(previous.map((grant) => [grant.permissionId, grant.conditions]))
+
+      // Delete all old permission associations of this role
+      await tx.rolePermission.deleteMany({
+        where: { roleId },
+      })
+
+      // Create new associations
+      if (permissionIds.length > 0) {
+        // Query detailed permissions to get the subject of each permission
+        const permissions = await tx.permission.findMany({
+          where: { id: { in: permissionIds } },
+        })
+
+        for (const perm of permissions) {
+          const conditions = previousConditions.has(perm.id)
+            ? previousConditions.get(perm.id)
+            : defaultRoleConditions(role.name, perm.subject)
+
+          await tx.rolePermission.create({
+            data: {
+              roleId,
+              permissionId: perm.id,
+              conditions: conditions ?? Prisma.DbNull,
+            },
+          })
+        }
+      }
+    })
+
+    // 3. Invalidate Redis cache of the role to update permissions immediately
+    const cacheKey = `tenant:${tenantId}:role:${role.name}:permissions`
+    await this.redisService.delete(cacheKey)
+
+    return { message: 'Permissions updated successfully' }
+  }
+
+  // Create new role for tenant
+  async createRole(tenantId: string, body: { name: string; description?: string }) {
+    const formattedName = body.name.trim().toUpperCase()
+
+    // Security constraint: cannot create role matching system role names
+    const isSystemRole = ['ADMIN', 'MANAGER', 'SALES_REP'].includes(formattedName)
+    if (isSystemRole) {
+      throw AppException.badRequest(RoleErrorCode.NAME_RESERVED, 'Name must not match a system default role')
+    }
+
+    // Check duplicate in tenant
+    const existRole = await this.prisma.role.findFirst({
+      where: { tenantId, name: formattedName },
+    })
+    if (existRole) {
+      throw AppException.badRequest(RoleErrorCode.NAME_TAKEN, 'Role name already exists in the workspace')
+    }
+
+    return this.prisma.role.create({
+      data: {
+        tenantId,
+        name: formattedName,
+        description: body.description?.trim() || `Role ${formattedName}`,
+      },
+    })
+  }
+
+  // Update custom role name/description
+  async updateRole(tenantId: string, roleId: string, body: { name: string; description?: string }) {
+    // 1. Verify role belongs to tenant
+    const role = await this.prisma.role.findFirst({
+      where: { id: roleId, tenantId },
+    })
+    if (!role) {
+      throw AppException.notFound(RoleErrorCode.NOT_FOUND, 'Role not found')
+    }
+
+    // Security constraint: cannot edit the 3 default roles
+    const isSystemRole = ['ADMIN', 'MANAGER', 'SALES_REP'].includes(role.name)
+    if (isSystemRole) {
+      throw AppException.badRequest(RoleErrorCode.SYSTEM_IMMUTABLE_EDIT, 'System default roles cannot be edited')
+    }
+
+    const formattedName = body.name.trim().toUpperCase()
+    const isNewSystemName = ['ADMIN', 'MANAGER', 'SALES_REP'].includes(formattedName)
+    if (isNewSystemName) {
+      throw AppException.badRequest(RoleErrorCode.NAME_RESERVED, 'Name must not match a system default role')
+    }
+
+    // Check duplicate with another role in same tenant
+    if (formattedName !== role.name) {
+      const existOther = await this.prisma.role.findFirst({
+        where: {
+          tenantId,
+          name: formattedName,
+          id: { not: roleId },
+        },
+      })
+      if (existOther) {
+        throw AppException.badRequest(RoleErrorCode.NAME_TAKEN, 'Role name already exists in the workspace')
+      }
+    }
+
+    const oldName = role.name
+    const updatedRole = await this.prisma.role.update({
+      where: { id: roleId },
+      data: {
+        name: formattedName,
+        description: body.description?.trim(),
+      },
+    })
+
+    // Invalidate Redis cache for both old and new names
+    await this.redisService.delete(`tenant:${tenantId}:role:${oldName}:permissions`)
+    await this.redisService.delete(`tenant:${tenantId}:role:${formattedName}:permissions`)
+
+    return updatedRole
+  }
+
+  // Delete custom role
+  async deleteRole(tenantId: string, roleId: string) {
+    // 1. Verify role belongs to tenant
+    const role = await this.prisma.role.findFirst({
+      where: { id: roleId, tenantId },
+    })
+    if (!role) {
+      throw AppException.notFound(RoleErrorCode.NOT_FOUND, 'Role not found')
+    }
+
+    // Security constraint: cannot delete the 3 default roles
+    const isSystemRole = ['ADMIN', 'MANAGER', 'SALES_REP'].includes(role.name)
+    if (isSystemRole) {
+      throw AppException.badRequest(RoleErrorCode.SYSTEM_IMMUTABLE_DELETE, 'System default roles cannot be deleted')
+    }
+
+    // Check if any member is using this role
+    const usersCount = await this.prisma.user.count({
+      where: { roleId },
+    })
+    if (usersCount > 0) {
+      throw AppException.badRequest(
+        RoleErrorCode.IN_USE_BY_MEMBERS,
+        'Cannot delete a role that members are using. Reassign those members first.',
+      )
+    }
+
+    // Check if any pending invitation is using this role
+    const invCount = await this.prisma.invitation.count({
+      where: { roleId },
+    })
+    if (invCount > 0) {
+      throw AppException.badRequest(
+        RoleErrorCode.IN_USE_BY_INVITATIONS,
+        'Cannot delete a role assigned to a pending invitation. Update or cancel the invitation first.',
+      )
+    }
+
+    // 2. Delete permission associations first, then delete role in transaction
+    await this.prisma.$transaction(async (tx) => {
+      await tx.rolePermission.deleteMany({
+        where: { roleId },
+      })
+      await tx.role.delete({
+        where: { id: roleId },
+      })
+    })
+
+    // 3. Invalidate permission cache of this role in Redis
+    await this.redisService.delete(`tenant:${tenantId}:role:${role.name}:permissions`)
+
+    return { message: 'Role deleted successfully' }
+  }
+}

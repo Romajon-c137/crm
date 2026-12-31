@@ -153,3 +153,7 @@ sefl-deploy.md
 
 #implementationPlan
 implementationPlan/
+.vscode/
+.idea/
+.DS_Store
+CLAUDE.md

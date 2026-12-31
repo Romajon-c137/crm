@@ -1,0 +1,208 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+/* @import "shadcn/tailwind.css"; */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-input-background: var(--input-background);
+  --color-switch-background: var(--switch-background);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+
+  /**
+  * Default typography styles for HTML elements (h1-h4, p, label, button, input).
+  * These are in @layer base, so Tailwind utility classes (like text-sm, text-lg) automatically override them.
+  */
+
+  html {
+    font-size: var(--font-size);
+  }
+
+  h1 {
+    font-size: var(--text-2xl);
+    font-weight: var(--font-weight-medium);
+    line-height: 1.5;
+  }
+
+  h2 {
+    font-size: var(--text-xl);
+    font-weight: var(--font-weight-medium);
+    line-height: 1.5;
+  }
+
+  h3 {
+    font-size: var(--text-lg);
+    font-weight: var(--font-weight-medium);
+    line-height: 1.5;
+  }
+
+  h4 {
+    font-size: var(--text-base);
+    font-weight: var(--font-weight-medium);
+    line-height: 1.5;
+  }
+
+  label {
+    font-size: var(--text-base);
+    font-weight: var(--font-weight-medium);
+    line-height: 1.5;
+  }
+
+  button {
+    font-size: var(--text-base);
+    font-weight: var(--font-weight-medium);
+    line-height: 1.5;
+  }
+
+  input {
+    font-size: var(--text-base);
+    font-weight: var(--font-weight-normal);
+    line-height: 1.5;
+  }
+}
+
+/* ── Sleek Custom Scrollbars ──────────────────────────────────────── */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #DCE7F5;
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #B7C8E3;
+}
+
+/* Firefox support */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #DCE7F5 transparent;
+}
+
+@keyframes recent-deal-flash {
+  50% {
+    background-color: #fef3c7;
+  }
+}
+
+[data-recent-deal="true"] {
+  animation: recent-deal-flash 350ms ease-in-out 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-recent-deal="true"] {
+    animation-iteration-count: 1;
+  }
+}
+
+@media (width < 48rem) {
+  main:has(> [data-workspace-nav]) {
+    --nav-clearance: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  main:has(> [data-workspace-nav]):not(:has([data-chat-tabs], [data-team-chat]))
+    :is(.flex-1.overflow-y-auto, .flex-1.overflow-auto, .h-full.overflow-y-auto, main.overflow-y-auto):not([data-slot], .overscroll-y-contain) {
+    padding-bottom: var(--nav-clearance);
+    scroll-padding-bottom: var(--nav-clearance);
+  }
+
+  main:has([data-chat-tabs]) > header,
+  main:has([data-deal-conversation]) > nav,
+  [data-chat-tabs]:has(~ * [data-deal-conversation]) {
+    display: none;
+  }
+
+  html:has([data-chat-tabs], [data-team-chat]),
+  body:has([data-chat-tabs], [data-team-chat]) {
+    overflow: hidden;
+    overscroll-behavior-y: none;
+    height: 100dvh;
+  }
+
+  main:has([data-chat-tabs], [data-team-chat]) {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--conversation-top, 0px);
+    height: var(--conversation-height, 100dvh);
+    overflow: hidden;
+  }
+
+  main:has([data-team-chat]) {
+    padding-bottom: var(--nav-clearance);
+  }
+
+  main:has([data-chat-tabs]) {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  main:has([data-deal-conversation]) {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  [data-deal-conversation] > div > header {
+    padding: 4px 8px;
+  }
+
+  [data-deal-conversation] > div > :last-child {
+    padding-block: 4px 12px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .call-arrival { display: grid; animation: call-expand 380ms cubic-bezier(.2,.7,.3,1); }
+  .call-arrival > div { min-height: 0; overflow: hidden; }
+  @keyframes call-expand {
+    from { grid-template-rows: 0fr; opacity: 0; }
+    to { grid-template-rows: 1fr; opacity: 1; }
+  }
+}

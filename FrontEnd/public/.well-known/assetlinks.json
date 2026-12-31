@@ -1,0 +1,26 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "kg.glasscenter.crm",
+      "sha256_cert_fingerprints": [
+        "FA:6A:65:AB:70:43:77:4A:60:77:B4:42:CA:15:6C:B1:23:88:C6:37:AE:8C:96:C4:9A:99:47:65:A4:67:2E:32"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "kg.glasscenter.crm.calls",
+      "sha256_cert_fingerprints": [
+        "85:06:25:79:4C:62:91:F4:6A:64:46:D0:23:16:DC:85:74:3D:FF:A7:D6:BD:93:E0:FE:8B:C6:ED:FA:5B:98:B6"
+      ]
+    }
+  }
+]

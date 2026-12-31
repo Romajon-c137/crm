@@ -1,0 +1,674 @@
+{
+  "pipeline-stages": [
+    {
+      "id": "cmxopqogb000501qvr2qblc5h",
+      "name": "Лид",
+      "color": "blue",
+      "order": 0,
+      "probability": 10,
+      "kind": "OPEN",
+      "legacyKey": "PROSPECT",
+      "hiddenWhenWorking": false,
+      "dealCount": 3
+    },
+    {
+      "id": "cmxopqogb000601qvevs0zgyh",
+      "name": "Контакт установлен",
+      "color": "purple",
+      "order": 1,
+      "probability": 30,
+      "kind": "OPEN",
+      "legacyKey": "QUALIFIED",
+      "hiddenWhenWorking": false,
+      "dealCount": 2
+    },
+    {
+      "id": "cmxopqogb000701qvtjhmgent",
+      "name": "Предложение",
+      "color": "orange",
+      "order": 2,
+      "probability": 60,
+      "kind": "OPEN",
+      "legacyKey": "PROPOSAL",
+      "hiddenWhenWorking": false,
+      "dealCount": 2
+    },
+    {
+      "id": "cmxopqogb000801qvowu1sf6g",
+      "name": "Выиграно",
+      "color": "green",
+      "order": 3,
+      "probability": 100,
+      "kind": "WON",
+      "legacyKey": "CLOSED_WON",
+      "hiddenWhenWorking": false,
+      "dealCount": 0
+    },
+    {
+      "id": "cmxopqogb000901qvepy2p7x9",
+      "name": "Проиграно",
+      "color": "red",
+      "order": 4,
+      "probability": 0,
+      "kind": "LOST",
+      "legacyKey": "CLOSED_LOST",
+      "hiddenWhenWorking": false,
+      "dealCount": 0
+    }
+  ],
+  "users/permissions": [
+    {
+      "id": "perm_12b9de8250736a9f483441c074931587",
+      "action": "create",
+      "subject": "Activity",
+      "description": "Tạo Hoạt động mới",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_5ce8e2474b7897e8c12be21d4f42892d",
+      "action": "delete",
+      "subject": "Activity",
+      "description": "Xóa Hoạt động",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_babeda664bf76b59666a002db7b70c84",
+      "action": "read",
+      "subject": "Activity",
+      "description": "Xem Hoạt động",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_b81380c8cd401d9169f41d3d142fa74e",
+      "action": "update",
+      "subject": "Activity",
+      "description": "Sửa Hoạt động",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "call-read-all",
+      "action": "read",
+      "subject": "Call",
+      "description": "Просмотр всех звонков пространства",
+      "createdAt": "2026-12-15T13:03:23.752Z"
+    },
+    {
+      "id": "perm_bc1fbfe00e4b29b75909ab2f15176521",
+      "action": "create",
+      "subject": "Contact",
+      "description": "Tạo liên hệ mới",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_8fb056ec42aaeb735d19951c3a833a9c",
+      "action": "delete",
+      "subject": "Contact",
+      "description": "Xóa liên hệ",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "sales-contact-import",
+      "action": "import",
+      "subject": "Contact",
+      "description": "Import contacts",
+      "createdAt": "2026-12-15T13:03:23.137Z"
+    },
+    {
+      "id": "perm_6403355aecfcb678fa983de5ef520580",
+      "action": "read",
+      "subject": "Contact",
+      "description": "Xem thông tin liên hệ",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_2635903ed8458ffb33e4c64d1490e259",
+      "action": "update",
+      "subject": "Contact",
+      "description": "Sửa thông tin liên hệ",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_ff3ae30cdb9718eb509cc4908ed80163",
+      "action": "create",
+      "subject": "Deal",
+      "description": "Tạo Deal mới",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_8fd5442343c7e42085ab338e8f762023",
+      "action": "delete",
+      "subject": "Deal",
+      "description": "Xóa Deal",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "sales-deal-move",
+      "action": "move",
+      "subject": "Deal",
+      "description": "Move deals between stages",
+      "createdAt": "2026-12-15T13:03:23.137Z"
+    },
+    {
+      "id": "perm_506c9336cfc7c0a02035016565af3860",
+      "action": "read",
+      "subject": "Deal",
+      "description": "Xem Deal",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_1923282fc25a46e62aebe4512dc63fde",
+      "action": "update",
+      "subject": "Deal",
+      "description": "Cập nhật Deal",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_ed5b0b4c2fa676a25290e22fbf4f82e5",
+      "action": "read",
+      "subject": "KpiTarget",
+      "description": "Xem chỉ tiêu doanh số",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_945436a8adfff08a85af3b85ba93203d",
+      "action": "update",
+      "subject": "KpiTarget",
+      "description": "Cập nhật chỉ tiêu doanh số",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_1b544b3e6b40b3225edaf473798d9434",
+      "action": "read",
+      "subject": "Report",
+      "description": "Xem phân tích & báo cáo chuyên sâu",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_fdfa95462d77a4e23cb0b01408618f69",
+      "action": "create",
+      "subject": "Task",
+      "description": "Tạo Task mới",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_3329115519d39d0af24d79b1085b8893",
+      "action": "delete",
+      "subject": "Task",
+      "description": "Xóa Task",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_a566e1c4a38abc4a9fb5fc9f7aabe613",
+      "action": "read",
+      "subject": "Task",
+      "description": "Xem Task",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_6f4eb6af15ef7c853dabddac09bfc25f",
+      "action": "update",
+      "subject": "Task",
+      "description": "Cập nhật Task",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    },
+    {
+      "id": "perm_ae56a86224675f3b2827640e309154d9",
+      "action": "manage",
+      "subject": "all",
+      "description": "Quản trị hệ thống toàn quyền",
+      "createdAt": "2026-12-15T13:03:22.738Z"
+    }
+  ],
+  "users/roles": [
+    {
+      "id": "cmxopqoc8000201qvft6kofzi",
+      "name": "ADMIN",
+      "description": null,
+      "pipelineVisibility": {},
+      "permissions": [
+        {
+          "id": "perm_ae56a86224675f3b2827640e309154d9",
+          "action": "manage",
+          "subject": "all",
+          "conditions": null
+        }
+      ]
+    },
+    {
+      "id": "cmxopqocd000301qvkha80qxp",
+      "name": "MANAGER",
+      "description": null,
+      "pipelineVisibility": {},
+      "permissions": [
+        {
+          "id": "perm_bc1fbfe00e4b29b75909ab2f15176521",
+          "action": "create",
+          "subject": "Contact",
+          "conditions": null
+        },
+        {
+          "id": "perm_6403355aecfcb678fa983de5ef520580",
+          "action": "read",
+          "subject": "Contact",
+          "conditions": null
+        },
+        {
+          "id": "perm_2635903ed8458ffb33e4c64d1490e259",
+          "action": "update",
+          "subject": "Contact",
+          "conditions": null
+        },
+        {
+          "id": "perm_8fb056ec42aaeb735d19951c3a833a9c",
+          "action": "delete",
+          "subject": "Contact",
+          "conditions": null
+        },
+        {
+          "id": "perm_ff3ae30cdb9718eb509cc4908ed80163",
+          "action": "create",
+          "subject": "Deal",
+          "conditions": null
+        },
+        {
+          "id": "perm_506c9336cfc7c0a02035016565af3860",
+          "action": "read",
+          "subject": "Deal",
+          "conditions": null
+        },
+        {
+          "id": "perm_1923282fc25a46e62aebe4512dc63fde",
+          "action": "update",
+          "subject": "Deal",
+          "conditions": null
+        },
+        {
+          "id": "perm_8fd5442343c7e42085ab338e8f762023",
+          "action": "delete",
+          "subject": "Deal",
+          "conditions": null
+        },
+        {
+          "id": "perm_fdfa95462d77a4e23cb0b01408618f69",
+          "action": "create",
+          "subject": "Task",
+          "conditions": null
+        },
+        {
+          "id": "perm_a566e1c4a38abc4a9fb5fc9f7aabe613",
+          "action": "read",
+          "subject": "Task",
+          "conditions": null
+        },
+        {
+          "id": "perm_6f4eb6af15ef7c853dabddac09bfc25f",
+          "action": "update",
+          "subject": "Task",
+          "conditions": null
+        },
+        {
+          "id": "perm_3329115519d39d0af24d79b1085b8893",
+          "action": "delete",
+          "subject": "Task",
+          "conditions": null
+        },
+        {
+          "id": "perm_12b9de8250736a9f483441c074931587",
+          "action": "create",
+          "subject": "Activity",
+          "conditions": null
+        },
+        {
+          "id": "perm_babeda664bf76b59666a002db7b70c84",
+          "action": "read",
+          "subject": "Activity",
+          "conditions": null
+        },
+        {
+          "id": "perm_b81380c8cd401d9169f41d3d142fa74e",
+          "action": "update",
+          "subject": "Activity",
+          "conditions": null
+        },
+        {
+          "id": "perm_5ce8e2474b7897e8c12be21d4f42892d",
+          "action": "delete",
+          "subject": "Activity",
+          "conditions": null
+        },
+        {
+          "id": "sales-contact-import",
+          "action": "import",
+          "subject": "Contact",
+          "conditions": null
+        },
+        {
+          "id": "sales-deal-move",
+          "action": "move",
+          "subject": "Deal",
+          "conditions": null
+        }
+      ]
+    },
+    {
+      "id": "cmxopqocg000401qvgop8jdmn",
+      "name": "SALES_REP",
+      "description": null,
+      "pipelineVisibility": {},
+      "permissions": [
+        {
+          "id": "perm_bc1fbfe00e4b29b75909ab2f15176521",
+          "action": "create",
+          "subject": "Contact",
+          "conditions": {
+            "ownerId": "${user.id}"
+          }
+        },
+        {
+          "id": "perm_6403355aecfcb678fa983de5ef520580",
+          "action": "read",
+          "subject": "Contact",
+          "conditions": {
+            "ownerId": "${user.id}"
+          }
+        },
+        {
+          "id": "perm_2635903ed8458ffb33e4c64d1490e259",
+          "action": "update",
+          "subject": "Contact",
+          "conditions": {
+            "ownerId": "${user.id}"
+          }
+        },
+        {
+          "id": "perm_8fb056ec42aaeb735d19951c3a833a9c",
+          "action": "delete",
+          "subject": "Contact",
+          "conditions": {
+            "ownerId": "${user.id}"
+          }
+        },
+        {
+          "id": "perm_ff3ae30cdb9718eb509cc4908ed80163",
+          "action": "create",
+          "subject": "Deal",
+          "conditions": {
+            "ownerId": "${user.id}"
+          }
+        },
+        {
+          "id": "perm_506c9336cfc7c0a02035016565af3860",
+          "action": "read",
+          "subject": "Deal",
+          "conditions": {
+            "ownerId": "${user.id}"
+          }
+        },
+        {
+          "id": "perm_1923282fc25a46e62aebe4512dc63fde",
+          "action": "update",
+          "subject": "Deal",
+          "conditions": {
+            "ownerId": "${user.id}"
+          }
+        },
+        {
+          "id": "perm_8fd5442343c7e42085ab338e8f762023",
+          "action": "delete",
+          "subject": "Deal",
+          "conditions": {
+            "ownerId": "${user.id}"
+          }
+        },
+        {
+          "id": "perm_fdfa95462d77a4e23cb0b01408618f69",
+          "action": "create",
+          "subject": "Task",
+          "conditions": null
+        },
+        {
+          "id": "perm_a566e1c4a38abc4a9fb5fc9f7aabe613",
+          "action": "read",
+          "subject": "Task",
+          "conditions": null
+        },
+        {
+          "id": "perm_6f4eb6af15ef7c853dabddac09bfc25f",
+          "action": "update",
+          "subject": "Task",
+          "conditions": null
+        },
+        {
+          "id": "perm_3329115519d39d0af24d79b1085b8893",
+          "action": "delete",
+          "subject": "Task",
+          "conditions": null
+        },
+        {
+          "id": "perm_12b9de8250736a9f483441c074931587",
+          "action": "create",
+          "subject": "Activity",
+          "conditions": {
+            "userId": "${user.id}"
+          }
+        },
+        {
+          "id": "perm_babeda664bf76b59666a002db7b70c84",
+          "action": "read",
+          "subject": "Activity",
+          "conditions": {
+            "userId": "${user.id}"
+          }
+        },
+        {
+          "id": "perm_b81380c8cd401d9169f41d3d142fa74e",
+          "action": "update",
+          "subject": "Activity",
+          "conditions": {
+            "userId": "${user.id}"
+          }
+        },
+        {
+          "id": "perm_5ce8e2474b7897e8c12be21d4f42892d",
+          "action": "delete",
+          "subject": "Activity",
+          "conditions": {
+            "userId": "${user.id}"
+          }
+        },
+        {
+          "id": "sales-contact-import",
+          "action": "import",
+          "subject": "Contact",
+          "conditions": {
+            "ownerId": "${user.id}"
+          }
+        },
+        {
+          "id": "sales-deal-move",
+          "action": "move",
+          "subject": "Deal",
+          "conditions": {
+            "ownerId": "${user.id}"
+          }
+        }
+      ]
+    }
+  ],
+  "reports/overview": {
+    "kpis": {
+      "totalRevenue": {
+        "value": 0,
+        "delta": "+0%",
+        "up": true
+      },
+      "closedDeals": {
+        "value": 0,
+        "delta": "+0",
+        "up": true
+      },
+      "winRate": {
+        "value": 0,
+        "delta": "+0.0%",
+        "up": true
+      },
+      "avgDealSize": {
+        "value": 0,
+        "delta": "+0%",
+        "up": true
+      },
+      "avgDaysToClose": {
+        "value": 0,
+        "delta": "0",
+        "up": true
+      }
+    },
+    "revenueByMonth": [
+      {
+        "month": "T1",
+        "actual": 0,
+        "target": 0
+      },
+      {
+        "month": "T2",
+        "actual": 0,
+        "target": 0
+      },
+      {
+        "month": "T3",
+        "actual": 0,
+        "target": 0
+      },
+      {
+        "month": "T4",
+        "actual": 0,
+        "target": 0
+      },
+      {
+        "month": "T5",
+        "actual": 0,
+        "target": 0
+      },
+      {
+        "month": "T6",
+        "actual": 0,
+        "target": 0
+      },
+      {
+        "month": "T7",
+        "actual": 0,
+        "target": 0
+      },
+      {
+        "month": "T8",
+        "actual": 0,
+        "target": 0
+      },
+      {
+        "month": "T9",
+        "actual": 0,
+        "target": 0
+      },
+      {
+        "month": "T10",
+        "actual": 0,
+        "target": 0
+      },
+      {
+        "month": "T11",
+        "actual": 0,
+        "target": 0
+      },
+      {
+        "month": "T12",
+        "actual": 0,
+        "target": 0
+      }
+    ],
+    "forecastData": [
+      {
+        "month": "T1",
+        "cumActual": 0,
+        "cumForecast": 0
+      },
+      {
+        "month": "T2",
+        "cumActual": 0,
+        "cumForecast": 0
+      },
+      {
+        "month": "T3",
+        "cumActual": 0,
+        "cumForecast": 0
+      },
+      {
+        "month": "T4",
+        "cumActual": 0,
+        "cumForecast": 0
+      },
+      {
+        "month": "T5",
+        "cumActual": 0,
+        "cumForecast": 0
+      },
+      {
+        "month": "T6",
+        "cumActual": 0,
+        "cumForecast": 0
+      },
+      {
+        "month": "T7",
+        "cumActual": 0,
+        "cumForecast": 0
+      },
+      {
+        "month": "T8",
+        "cumActual": 0,
+        "cumForecast": 0
+      },
+      {
+        "month": "T9",
+        "cumActual": 0,
+        "cumForecast": 0
+      },
+      {
+        "month": "T10",
+        "cumActual": 0,
+        "cumForecast": 0
+      },
+      {
+        "month": "T11",
+        "cumActual": 0,
+        "cumForecast": 0
+      },
+      {
+        "month": "T12",
+        "cumActual": 0,
+        "cumForecast": 388000
+      }
+    ],
+    "winLossData": [
+      {
+        "stage": "Лид",
+        "win": 0,
+        "loss": 0
+      },
+      {
+        "stage": "Контакт установлен",
+        "win": 0,
+        "loss": 0
+      },
+      {
+        "stage": "Предложение",
+        "win": 0,
+        "loss": 0
+      },
+      {
+        "stage": "Выиграно / Проиграно",
+        "win": 0,
+        "loss": 0
+      }
+    ],
+    "topDeals": []
+  }
+}

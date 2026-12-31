@@ -1,0 +1,1 @@
+export {CHAT_MESSAGE_EVENT as WAZZUP_MESSAGE_EVENT, CHAT_READ_EVENT as WAZZUP_READ_EVENT, ChatEvent as WazzupMessageEvent,ChatMessage as WazzupMessagePayload,toChatMessage as toWazzupMessagePayload} from '../inbox/events'

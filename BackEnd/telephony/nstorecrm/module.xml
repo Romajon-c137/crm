@@ -1,0 +1,6 @@
+<module>
+<rawname>nstorecrm</rawname><name>NSTORE CRM</name><version>17.0.1</version>
+<publisher>NSTORE</publisher><description>Подключение телефонии к CRM</description>
+<category>Admin</category><menuitems><nstorecrm>NSTORE CRM</nstorecrm></menuitems>
+<supported><version>17.0</version></supported>
+</module>

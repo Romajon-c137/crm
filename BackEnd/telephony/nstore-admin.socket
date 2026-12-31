@@ -1,0 +1,9 @@
+[Socket]
+ListenStream=/run/nstore-admin.sock
+SocketMode=0660
+SocketGroup=asterisk
+Accept=yes
+MaxConnections=2
+
+[Install]
+WantedBy=sockets.target

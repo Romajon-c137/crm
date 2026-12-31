@@ -1,0 +1,13 @@
+[Unit]
+Description=CRM call history sync %i
+After=mariadb.service network-online.target
+[Service]
+Type=oneshot
+LoadCredential=config:/etc/nstore-pbx/%i.json
+ExecStart=/usr/bin/python3 -B /opt/nstore-pbx/history.py
+StateDirectory=nstore-history-%i
+StateDirectoryMode=0700
+ProtectSystem=strict
+PrivateTmp=yes
+NoNewPrivileges=yes
+UMask=0077

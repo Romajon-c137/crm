@@ -1,0 +1,8 @@
+CREATE TABLE "WorkspaceSetting" (
+  "tenantId" TEXT NOT NULL REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "section" TEXT NOT NULL,
+  "version" INTEGER NOT NULL DEFAULT 1,
+  "value" JSONB NOT NULL,
+  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("tenantId","section")
+);

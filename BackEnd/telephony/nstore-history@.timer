@@ -1,0 +1,6 @@
+[Timer]
+OnActiveSec=5
+OnUnitInactiveSec=2min
+AccuracySec=5
+[Install]
+WantedBy=timers.target

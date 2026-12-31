@@ -1,0 +1,86 @@
+import { Injectable } from '@nestjs/common'
+import { AppException, ReportErrorCode } from 'src/common/errors'
+import { AccessTokenPayload } from 'src/common/types/jwt.type'
+import { ActivityType } from '../../../../generated/prisma-client/enums'
+import { ReportsRepository } from '../reports.repo'
+import { reportMonths, parseDates } from './report-helpers'
+import { CaslAbilityFactory } from 'src/common/casl/casl-ability.factory'
+import { subject } from '@casl/ability'
+
+@Injectable()
+export class ActivityReportService {
+  constructor(
+    private readonly reportsRepo: ReportsRepository,
+    private readonly caslAbilityFactory: CaslAbilityFactory,
+  ) {}
+
+  async getActivitiesReport(
+    startDateStr: string | undefined,
+    endDateStr: string | undefined,
+    user: AccessTokenPayload,
+  ) {
+    const ability = await this.caslAbilityFactory.createForUser(user)
+    if (ability.cannot('read', subject('Report', { view: 'activity' } as any))) {
+      throw AppException.forbidden(
+        ReportErrorCode.FORBIDDEN_ACTIVITY,
+        'You do not have permission to view the activity report',
+      )
+    }
+
+    const userFilter = ability.cannot('read', subject('Activity', { userId: 'other' } as any))
+      ? { userId: user.userId }
+      : {}
+
+    const { start, end } = parseDates(startDateStr, endDateStr)
+
+    const policy = await this.caslAbilityFactory.getPipelineVisibility(user, ability)
+    const activities = await this.reportsRepo.findActivities(start, end, {
+      ...userFilter,
+      ...(policy && { OR: [{ dealId: null }, { deal: policy.dealFilter }] }),
+    })
+
+    const monthsList = reportMonths(start, end)
+
+    // If cannot view others' Tasks, only get tasks belonging to deals owned by oneself
+    const isSalesRep: boolean = ability.cannot('read', subject('Task', { deal: { ownerId: 'other' } }))
+    const tasks = await this.reportsRepo.findTasks(start, end, isSalesRep, user.userId, policy?.dealFilter)
+
+    const trend = monthsList.map((m) => {
+      const monthActivities = activities.filter((a) => {
+        return a.date.getMonth() + 1 === m.month && a.date.getFullYear() === m.year
+      })
+      const Calls = monthActivities.filter((a) => a.type === ActivityType.CALL).length
+      const Emails = monthActivities.filter((a) => a.type === ActivityType.EMAIL).length
+      const Meetings = monthActivities.filter((a) => a.type === ActivityType.MEETING).length
+
+      const monthTasks = tasks.filter((t) => {
+        return t.done && t.createdAt.getMonth() + 1 === m.month && t.createdAt.getFullYear() === m.year
+      }).length
+
+      return {
+        name: m.label,
+        Calls,
+        Emails,
+        Meetings,
+        Tasks: monthTasks,
+      }
+    })
+
+    const now = new Date()
+    const doneTasksCount = tasks.filter((t) => t.done).length
+    const overdueTasksCount = tasks.filter((t) => !t.done && t.dueDate && new Date(t.dueDate) < now).length
+    const pendingTasksCount = tasks.filter((t) => !t.done && (!t.dueDate || new Date(t.dueDate) >= now)).length
+
+    const totalTasks = doneTasksCount + overdueTasksCount + pendingTasksCount
+    const statusDistribution = [
+      { name: 'done', value: totalTasks > 0 ? Math.round((doneTasksCount / totalTasks) * 100) : 0 },
+      { name: 'overdue', value: totalTasks > 0 ? Math.round((overdueTasksCount / totalTasks) * 100) : 0 },
+      { name: 'pending', value: totalTasks > 0 ? Math.round((pendingTasksCount / totalTasks) * 100) : 0 },
+    ]
+
+    return {
+      trend,
+      statusDistribution,
+    }
+  }
+}

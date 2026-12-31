@@ -1,0 +1,92 @@
+// Must be first: initializes Sentry (when SENTRY_DSN is set) and its
+// uncaughtException / unhandledRejection handlers before anything else loads.
+import './instrument'
+import { NestFactory } from '@nestjs/core'
+import { Logger } from 'nestjs-pino'
+import { AppModule } from './app.module'
+import envConfig from './common/config'
+import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger'
+import { cleanupOpenApiDoc } from 'nestjs-zod'
+import cookieParser from 'cookie-parser'
+import helmet from 'helmet'
+import { json, urlencoded } from 'express'
+import { initAiSseBridge } from './routes/ai/ai.sse'
+import { Sentry } from './instrument'
+import { corsOriginValidator } from './common/utils/cors-origin.util'
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule, { bufferLogs: true, bodyParser: false })
+
+  // Raise the request body limit from Express's 100kb default so bulk imports
+  // (POST /contacts/bulk with 1000+ rows) aren't rejected with 413. 10mb leaves
+  // generous headroom without opening the door to obviously oversized payloads.
+  app.use(
+    ['/meta-whatsapp/webhook','/inbox/astra/events'],
+    json({
+      limit: '3mb',
+      verify: (req, _res, buf) => {
+        Object.assign(req, { rawBody: buf })
+      },
+    }),
+  )
+  app.use(json({ limit: '10mb' }))
+  app.use(urlencoded({ extended: true, limit: '10mb' }))
+
+  // Route Nest's own logs (and everything below) through pino.
+  app.useLogger(app.get(Logger))
+  const logger = app.get(Logger)
+
+  // Trust exactly 1 proxy hop so req.protocol/req.secure honour X-Forwarded-*.
+  // NOTE: with 1 hop, req.ip is the RIGHTMOST X-Forwarded-For entry, i.e. the
+  // proxy node's own address (which rotates between requests on Railway), NOT
+  // the client. Do not use req.ip to identify clients; rate limiting resolves
+  // the real client IP in ClientIpThrottlerGuard. Using `true` (trust all hops)
+  // would be worse: it would let a client forge its own XFF prefix.
+  app.getHttpAdapter().getInstance().set('trust proxy', 1)
+
+  // Relay AI events emitted by the standalone worker process to SSE clients
+  // connected to this HTTP process.
+  initAiSseBridge()
+
+  app.use(helmet())
+  app.use(cookieParser())
+  app.enableCors({
+    origin: corsOriginValidator,
+    credentials: true,
+  })
+
+  // Swagger setup — never mount the API schema in production, where it would
+  // be publicly reachable with no auth in front of it.
+  if (envConfig.NODE_ENV !== 'production') {
+    const config = new DocumentBuilder()
+      .setTitle('CRM SaaS API')
+      .setDescription('API documentation for the CRM SaaS system')
+      .setVersion('1.0')
+      .addCookieAuth('accessToken')
+      .addBearerAuth()
+      .build()
+    const document = SwaggerModule.createDocument(app, config)
+    // Clean up the OpenAPI doc for proper Zod schema representation
+    const cleanedDocument = cleanupOpenApiDoc(document)
+    SwaggerModule.setup('api-docs', app, cleanedDocument, {
+      swaggerOptions: {
+        persistAuthorization: true,
+      },
+    })
+  }
+
+  const port = envConfig.PORT || 3001
+  await app.listen(port, process.env.BIND_HOST || '0.0.0.0')
+  logger.log(`Server running on port: ${port}`)
+  if (envConfig.NODE_ENV !== 'production') {
+    logger.log(`Swagger: http://localhost:${port}/api-docs`)
+  }
+}
+
+bootstrap().catch(async (err) => {
+  // Startup failure — capture before the process dies.
+  Sentry.captureException(err)
+  await Sentry.flush(2000)
+  console.error('Fatal error during bootstrap:', err)
+  process.exit(1)
+})
